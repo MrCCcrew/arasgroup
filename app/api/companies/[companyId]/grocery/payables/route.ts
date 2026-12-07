@@ -2,11 +2,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { nanoid } from "nanoid";
 import type { GroceryPurchaseInvoice } from "@prisma/client";
 import { prisma } from "@/lib/db";
+import { retailEnabledCompany } from "@/lib/retail/activity";
 import { assertCompanyAccess, assertPermission, requireRequestSession } from "@/lib/auth/access";
 import { createJournalEntry, getCurrentFiscalYear, postJournalEntry } from "@/lib/accounting/journal-engine";
 import { uploadToR2 } from "@/lib/storage/r2";
 
-const retailTypes = ["GROCERY", "CLOTHING_RETAIL", "FABRIC_RETAIL", "TAILORING_FABRIC_RETAIL", "TAILORING", "TOBACCO_SHISHA", "MOBILE_REPAIR_ACCESSORIES", "BARBER_SALON", "GIFTS_RETAIL"] as const;
 const extensions: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "application/pdf": "pdf" };
 
 function inventoryCode(type: string) {
@@ -26,7 +26,7 @@ async function access(request: NextRequest, companyId: string, action: "VIEW" | 
   if (session instanceof NextResponse) return session;
   const companyError = assertCompanyAccess(session, companyId); if (companyError) return companyError;
   const permissionError = assertPermission(session, "GROCERY_SUBMISSIONS", action, { companyId }); if (permissionError) return permissionError;
-  const company = await prisma.company.findFirst({ where: { id: companyId, isActive: true, type: { in: [...retailTypes] } }, select: { id: true, type: true } });
+  const company = await retailEnabledCompany(companyId);
   return company ? { session, company } : NextResponse.json({ success: false, error: "Retail operations are not enabled for this company" }, { status: 404 });
 }
 

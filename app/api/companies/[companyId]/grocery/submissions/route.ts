@@ -6,32 +6,26 @@ import { getRetailTransactions } from "@/lib/grocery/transactions";
 import { uploadToR2 } from "@/lib/storage/r2";
 import { assertCompanyAccess, assertPermission, requireRequestSession } from "@/lib/auth/access";
 import { createJournalEntry, getCurrentFiscalYear, postJournalEntry, reverseJournalEntry } from "@/lib/accounting/journal-engine";
+import { ensureActivityAccounts, isRetailActivity, retailCodesFor, retailEnabledCompany, resolveRetailActivity } from "@/lib/retail/activity";
 
 type Kind = "PURCHASE" | "EXPENSE" | "SALE" | "DEPOSIT" | "STATEMENT";
 const KINDS: Kind[] = ["PURCHASE", "EXPENSE", "SALE", "DEPOSIT", "STATEMENT"];
-const RETAIL_TYPES = ["GROCERY", "CLOTHING_RETAIL", "FABRIC_RETAIL", "TAILORING_FABRIC_RETAIL", "TAILORING", "TOBACCO_SHISHA", "MOBILE_REPAIR_ACCESSORIES", "BARBER_SALON", "GIFTS_RETAIL"] as const;
 const EXTENSIONS: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "application/pdf": "pdf" };
 
-function codesFor(type: string) {
-  if (type === "CLOTHING_RETAIL") return { inventory: "1061", revenue: "4053" };
-  if (type === "FABRIC_RETAIL" || type === "TAILORING_FABRIC_RETAIL") return { inventory: "1062", revenue: "4054" };
-  if (type === "TAILORING") return { inventory: "1063", revenue: "4055" };
-  if (type === "TOBACCO_SHISHA") return { inventory: "1066", revenue: "4056" };
-  if (type === "MOBILE_REPAIR_ACCESSORIES") return { inventory: "1067", revenue: "4057" };
-  if (type === "GIFTS_RETAIL") return { inventory: "1069", revenue: "4059" };
-  // Salons carry no stock: purchases are expensed to 5109 instead of an inventory account.
-  if (type === "BARBER_SALON") return { inventory: "5109", revenue: "4058" };
-  return { inventory: "1060", revenue: "4050" };
-}
 function paymentAccount(method: string, kind: Exclude<Kind, "STATEMENT">) {
   // A credit purchase creates a supplier payable, while a credit sale creates
   // a customer receivable. They must never use the same account.
   if (method === "CREDIT") return kind === "SALE" ? "1070" : "2030";
   return method === "BANK" ? "1010" : method === "KNET" ? "1020" : "1000";
 }
-async function postRetailEntry(p: { companyId: string; userId: string; date: Date; kind: Exclude<Kind, "STATEMENT">; amount: number; paymentMethod: string; refId: string }) {
-  const company = await prisma.company.findUniqueOrThrow({ where: { id: p.companyId }, select: { type: true } });
-  const codes = codesFor(company.type); const payment = paymentAccount(p.paymentMethod, p.kind);
+async function postRetailEntry(p: { companyId: string; userId: string; date: Date; kind: Exclude<Kind, "STATEMENT">; amount: number; paymentMethod: string; refId: string; branchId?: string | null }) {
+  // A branch with its own activity (e.g. a salon inside a trading company) books with that
+  // activity's accounts and tags every line with the branch, so it has its own figures.
+  const resolved = await resolveRetailActivity(p.companyId, p.branchId ?? null);
+  if (!resolved) throw new Error("Branch does not belong to this company");
+  if (resolved.branch) await prisma.$transaction((tx) => ensureActivityAccounts(tx, p.companyId, resolved.activity));
+  const codes = retailCodesFor(resolved.activity); const payment = paymentAccount(p.paymentMethod, p.kind);
+  const branchId = resolved.branch?.id;
   const accounts = await prisma.chartOfAccount.findMany({ where: { companyId: p.companyId, code: { in: [...new Set([codes.inventory, codes.revenue, payment, "5099", "1010", "1000"])] } }, select: { id: true, code: true } });
   const map = new Map(accounts.map((a) => [a.code, a.id]));
   const account = (code: string) => { const id = map.get(code); if (!id) throw new Error(`Required chart account ${code} is missing`); return id; };
@@ -39,7 +33,8 @@ async function postRetailEntry(p: { companyId: string; userId: string; date: Dat
     : p.kind === "EXPENSE" ? [{ accountId: account("5099"), debit: p.amount, credit: 0 }, { accountId: account(payment), debit: 0, credit: p.amount }]
     : p.kind === "DEPOSIT" ? [{ accountId: account("1010"), debit: p.amount, credit: 0 }, { accountId: account("1000"), debit: 0, credit: p.amount }]
     : [{ accountId: account(payment), debit: p.amount, credit: 0 }, { accountId: account(codes.revenue), debit: 0, credit: p.amount }];
-  const entry = await createJournalEntry({ companyId: p.companyId, fiscalYearId: await getCurrentFiscalYear(p.companyId), date: p.date, descriptionAr: `Retail ${p.kind}`, type: "GENERAL", refModule: "grocery", refId: p.refId, isAutomatic: true, lines, createdById: p.userId });
+  const branchLines = branchId ? lines.map((line) => ({ ...line, branchId })) : lines;
+  const entry = await createJournalEntry({ companyId: p.companyId, fiscalYearId: await getCurrentFiscalYear(p.companyId), date: p.date, descriptionAr: `Retail ${p.kind}`, type: "GENERAL", refModule: "grocery", refId: p.refId, isAutomatic: true, lines: branchLines, createdById: p.userId });
   return postJournalEntry(entry.id, p.userId);
 }
 
@@ -47,7 +42,7 @@ async function access(request: NextRequest, companyId: string, action: "VIEW" | 
   const session = await requireRequestSession(request); if (session instanceof NextResponse) return session;
   const companyError = assertCompanyAccess(session, companyId); if (companyError) return companyError;
   const permissionError = assertPermission(session, "GROCERY_SUBMISSIONS", action, { companyId }); if (permissionError) return permissionError;
-  const company = await prisma.company.findFirst({ where: { id: companyId, type: { in: [...RETAIL_TYPES] }, isActive: true }, select: { id: true } });
+  const company = await retailEnabledCompany(companyId);
   return company ? session : NextResponse.json({ success: false, error: "Retail operations are not enabled for this company" }, { status: 404 });
 }
 async function managerAccess(request: NextRequest, companyId: string) {
@@ -66,7 +61,8 @@ async function recordFor(kind: Kind, id: string) {
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ companyId: string }> }) {
   const { companyId } = await params; const session = await access(request, companyId, "VIEW"); if (session instanceof NextResponse) return session;
-  return NextResponse.json({ success: true, data: { transactions: await getRetailTransactions(companyId) } });
+  const branchId = request.nextUrl.searchParams.get("branchId") || undefined;
+  return NextResponse.json({ success: true, data: { transactions: await getRetailTransactions(companyId, undefined, branchId) } });
 }
 export async function POST(request: NextRequest, { params }: { params: Promise<{ companyId: string }> }) {
   const { companyId } = await params; const session = await access(request, companyId, "CREATE"); if (session instanceof NextResponse) return session;
@@ -80,8 +76,18 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     // Barber salons record many small cash sales without a printed receipt, so
     // the attachment is optional for salon sales only. When a file is sent it
     // is still validated exactly as before.
-    const companyType = (await prisma.company.findUnique({ where: { id: companyId }, select: { type: true } }))?.type;
-    const attachmentOptional = kind === "SALE" && companyType === "BARBER_SALON";
+    // Branch: an operations employee always books to the branch their account is bound to;
+    // an office user may pick a branch. A company that is not itself retail needs a branch.
+    const isOpsEmployee = String(session.accountType) === "GROCERY_EMPLOYEE";
+    const boundBranch = isOpsEmployee ? await prisma.userBranchAccess.findFirst({ where: { userId: session.id, companyId }, select: { branchId: true } }) : null;
+    const requestedBranch = String(form.get("branchId") ?? "").trim() || null;
+    const branchId = isOpsEmployee ? boundBranch?.branchId ?? null : requestedBranch;
+    const resolved = await resolveRetailActivity(companyId, branchId);
+    if (!resolved) return NextResponse.json({ success: false, error: "الفرع غير تابع لهذه الشركة" }, { status: 400 });
+    if (!resolved.branch && !isRetailActivity((await prisma.company.findUnique({ where: { id: companyId }, select: { type: true } }))?.type)) {
+      return NextResponse.json({ success: false, error: isOpsEmployee ? "حسابك غير مربوط بفرع — راجع الإدارة" : "اختر الفرع" }, { status: 400 });
+    }
+    const attachmentOptional = kind === "SALE" && resolved.activity === "BARBER_SALON";
     const hasFile = file instanceof File && file.size > 0;
     if (!hasFile && !attachmentOptional) return NextResponse.json({ success: false, error: "Attach a PDF or image up to 10 MB" }, { status: 400 });
     if (hasFile && (!EXTENSIONS[file.type] || file.size > 10 * 1024 * 1024)) return NextResponse.json({ success: false, error: "Attach a PDF or image up to 10 MB" }, { status: 400 });
@@ -100,12 +106,12 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       if (existing) return NextResponse.json({ success: true, alreadyExists: true, data: existing });
     }
     const fileUrl = hasFile ? await uploadToR2(`grocery/${companyId}/${kind.toLowerCase()}-${nanoid(12)}.${EXTENSIONS[file.type]}`, Buffer.from(await file.arrayBuffer()), file.type) : null;
-    const record = kind === "PURCHASE" ? await prisma.groceryPurchaseInvoice.create({ data: { companyId, invoiceNumber: reference, date: new Date(dateText), amount, paymentMethod, fileUrl, notes, createdById: session.id } })
-      : kind === "EXPENSE" ? await prisma.groceryOperatingExpense.create({ data: { companyId, reference, date: new Date(dateText), amount, paymentMethod, fileUrl, notes, createdById: session.id } })
-      : kind === "SALE" ? await prisma.grocerySaleInvoice.create({ data: { companyId, invoiceNumber: reference, date: new Date(dateText), amount, paymentMethod, inventoryCost: 0, fileUrl, notes, createdById: session.id } })
-      : kind === "DEPOSIT" ? await prisma.groceryDepositReceipt.create({ data: { companyId, date: new Date(dateText), amount, paymentMethod, fileUrl, notes: reference, createdById: session.id } })
+    const record = kind === "PURCHASE" ? await prisma.groceryPurchaseInvoice.create({ data: { companyId, branchId: resolved.branch?.id ?? null, invoiceNumber: reference, date: new Date(dateText), amount, paymentMethod, fileUrl, notes, createdById: session.id } })
+      : kind === "EXPENSE" ? await prisma.groceryOperatingExpense.create({ data: { companyId, branchId: resolved.branch?.id ?? null, reference, date: new Date(dateText), amount, paymentMethod, fileUrl, notes, createdById: session.id } })
+      : kind === "SALE" ? await prisma.grocerySaleInvoice.create({ data: { companyId, branchId: resolved.branch?.id ?? null, invoiceNumber: reference, date: new Date(dateText), amount, paymentMethod, inventoryCost: 0, fileUrl, notes, createdById: session.id } })
+      : kind === "DEPOSIT" ? await prisma.groceryDepositReceipt.create({ data: { companyId, branchId: resolved.branch?.id ?? null, date: new Date(dateText), amount, paymentMethod, fileUrl, notes: reference, createdById: session.id } })
       : await prisma.groceryBankStatement.create({ data: { companyId, fromDate: fromDateText ? new Date(fromDateText) : null, toDate: toDateText ? new Date(toDateText) : null, fileUrl: fileUrl ?? "", createdById: session.id } });
-    try { if (kind !== "STATEMENT") await postRetailEntry({ companyId, userId: session.id, date: new Date(dateText), kind, amount, paymentMethod, refId: record.id }); }
+    try { if (kind !== "STATEMENT") await postRetailEntry({ companyId, userId: session.id, date: new Date(dateText), kind, amount, paymentMethod, refId: record.id, branchId: resolved.branch?.id ?? null }); }
     catch (error) {
       if (kind === "PURCHASE") await prisma.groceryPurchaseInvoice.delete({ where: { id: record.id } });
       else if (kind === "EXPENSE") await prisma.groceryOperatingExpense.delete({ where: { id: record.id } });
@@ -159,7 +165,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
   else if (data.kind === "EXPENSE") updated = await prisma.groceryOperatingExpense.update({ where: { id: data.id }, data: { reference: data.reference, date: data.date, amount: data.amount, paymentMethod: data.paymentMethod, notes: data.notes || null } });
     else if (data.kind === "SALE") updated = await prisma.grocerySaleInvoice.update({ where: { id: data.id }, data: { invoiceNumber: data.reference, date: data.date, amount: data.amount, paymentMethod: data.paymentMethod, notes: data.notes || null } });
   else updated = await prisma.groceryDepositReceipt.update({ where: { id: data.id }, data: { date: data.date, amount: data.amount, paymentMethod: data.paymentMethod, notes: data.reference } });
-    await postRetailEntry({ companyId, userId: session.id, date: data.date, kind: data.kind, amount: data.amount, paymentMethod: data.paymentMethod, refId: data.id });
+    await postRetailEntry({ companyId, userId: session.id, date: data.date, kind: data.kind, amount: data.amount, paymentMethod: data.paymentMethod, refId: data.id, branchId: (record as { branchId?: string | null }).branchId ?? null });
     await prisma.auditLog.create({ data: { userId: session.id, companyId, action: "UPDATE_GROCERY_DOCUMENT", module: "grocery", resourceId: data.id, resourceType: data.kind, oldValues: prior, newValues: data } });
     return NextResponse.json({ success: true, data: updated });
   } catch (error) { return NextResponse.json({ success: false, error: error instanceof Error ? error.message : "Unable to update record" }, { status: 500 }); }

@@ -50,6 +50,8 @@ interface CompanyNavContext {
   nameAr: string;
   nameEn?: string | null;
   type: string;
+  /** The company has branches with a retail activity of their own (e.g. salons inside a trading company). */
+  hasRetailBranches?: boolean;
 }
 
 interface NavItem {
@@ -246,6 +248,9 @@ function filterGroupNav(user: SessionUser, items: NavItem[]) {
 
 function filterCompanyNav(user: SessionUser, company: CompanyNavContext, items: NavItem[]) {
   const visibleModules = new Set(getVisibleModules(user, company.type));
+  if (company.hasRetailBranches) {
+    for (const m of ["GROCERY", "GROCERY_SUBMISSIONS"] as Module[]) if (hasPermission(user, m, "VIEW", { companyId: company.id })) visibleModules.add(m);
+  }
   return items.filter((item) => {
     if (company.type === "GROCERY" && item.module === "INVESTORS") return false;
     if (!item.module) return true;
@@ -272,7 +277,8 @@ function filterCompanyNav(user: SessionUser, company: CompanyNavContext, items: 
       }
     : item).map((item) =>
     // Barber salons use the same retail module but carry no inventory.
-    company.type === "BARBER_SALON" && item.labelKey === "nav.groceryOperations" ? { ...item, labelKey: "nav.salonOperations" } : item);
+    company.type === "BARBER_SALON" && item.labelKey === "nav.groceryOperations" ? { ...item, labelKey: "nav.salonOperations" }
+      : company.hasRetailBranches && item.labelKey === "nav.groceryOperations" ? { ...item, labelKey: "nav.branchOperations" } : item);
 }
 
 interface SidebarProps {

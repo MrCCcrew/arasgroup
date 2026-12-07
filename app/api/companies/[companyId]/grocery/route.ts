@@ -1,11 +1,28 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
+import { retailBranches, retailEnabledCompany, type RetailBranch } from "@/lib/retail/activity";
+
+/** Sales, purchases and expenses of each retail branch, so every branch reads like its own company. */
+async function branchSummaries(companyId: string, branches: RetailBranch[]) {
+  if (!branches.length) return [];
+  const sum = async (model: "grocerySaleInvoice" | "groceryPurchaseInvoice" | "groceryOperatingExpense") => {
+    const rows = await (prisma[model] as unknown as { groupBy: (a: object) => Promise<{ branchId: string | null; _sum: { amount: unknown } }[]> }).groupBy({ by: ["branchId"], where: { companyId, branchId: { in: branches.map((b) => b.id) } }, _sum: { amount: true } });
+    return new Map(rows.map((r) => [r.branchId, Number(r._sum.amount ?? 0)]));
+  };
+  const [sales, purchases, expenses] = await Promise.all([sum("grocerySaleInvoice"), sum("groceryPurchaseInvoice"), sum("groceryOperatingExpense")]);
+  return branches.map((b) => {
+    const s = sales.get(b.id) ?? 0, p = purchases.get(b.id) ?? 0, e = expenses.get(b.id) ?? 0;
+    // Stockless branches (salons) expense their purchases, so their result is known now.
+    // Stocked branches need the cost of goods sold, which only the stock count gives.
+    const result = b.activityType === "BARBER_SALON" ? s - p - e : null;
+    return { ...b, salesValue: s, purchaseValue: p, expenseValue: e, result };
+  });
+}
 import { assertCompanyAccess, assertPermission, requireRequestSession } from "@/lib/auth/access";
 import { createJournalEntry, getCurrentFiscalYear, postJournalEntry } from "@/lib/accounting/journal-engine";
 import { initializeCompanyChart } from "@/lib/accounting/company-chart";
 
-const retailTypes = ["GROCERY", "CLOTHING_RETAIL", "FABRIC_RETAIL", "TAILORING_FABRIC_RETAIL", "TAILORING", "TOBACCO_SHISHA", "MOBILE_REPAIR_ACCESSORIES", "BARBER_SALON", "GIFTS_RETAIL"] as const;
 
 async function access(request: NextRequest, companyId: string, action: "VIEW" | "CREATE") {
   const session = await requireRequestSession(request);
@@ -14,21 +31,26 @@ async function access(request: NextRequest, companyId: string, action: "VIEW" | 
   if (companyError) return companyError;
   const permissionError = assertPermission(session, "GROCERY", action, { companyId });
   if (permissionError) return permissionError;
-  const company = await prisma.company.findFirst({ where: { id: companyId, type: { in: [...retailTypes] }, isActive: true }, select: { id: true } });
+  const company = await retailEnabledCompany(companyId);
   return company ? session : NextResponse.json({ success: false, error: "Grocery operations are not enabled for this company" }, { status: 404 });
 }
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ companyId: string }> }) {
   const { companyId } = await params; const session = await access(request, companyId, "VIEW");
   if (session instanceof NextResponse) return session;
+  // Optional branch filter: every figure below is then that branch's own.
+  const branchId = request.nextUrl.searchParams.get("branchId") || null;
+  const branches = await retailBranches(companyId);
+  if (branchId && !branches.some((b) => b.id === branchId)) return NextResponse.json({ success: false, error: "Branch not found" }, { status: 404 });
+  const scope = branchId ? { companyId, branchId } : { companyId };
   const [company, openingInventory, purchases, expenses, products, sales, deposits, devices, statements] = await Promise.all([
     prisma.company.findUniqueOrThrow({ where: { id: companyId }, select: { type: true, retailAverageGrossMargin: true, retailAverageMarginAsOf: true } }),
     prisma.groceryOpeningInventory.findUnique({ where: { companyId } }),
-    prisma.groceryPurchaseInvoice.findMany({ where: { companyId }, orderBy: { date: "desc" }, take: 100 }),
-    prisma.groceryOperatingExpense.findMany({ where: { companyId }, orderBy: { date: "desc" }, take: 100 }),
+    prisma.groceryPurchaseInvoice.findMany({ where: scope, orderBy: { date: "desc" }, take: 100 }),
+    prisma.groceryOperatingExpense.findMany({ where: scope, orderBy: { date: "desc" }, take: 100 }),
     prisma.groceryProduct.findMany({ where: { companyId }, orderBy: { nameAr: "asc" } }),
-    prisma.grocerySaleInvoice.findMany({ where: { companyId }, orderBy: { date: "desc" }, take: 50 }),
-    prisma.groceryDepositReceipt.findMany({ where: { companyId }, orderBy: { date: "desc" }, take: 50 }),
+    prisma.grocerySaleInvoice.findMany({ where: scope, orderBy: { date: "desc" }, take: 50 }),
+    prisma.groceryDepositReceipt.findMany({ where: scope, orderBy: { date: "desc" }, take: 50 }),
     prisma.groceryKnetDevice.findMany({ where: { companyId }, orderBy: { number: "asc" } }),
     prisma.groceryBankStatement.findMany({ where: { companyId }, orderBy: { createdAt: "desc" }, take: 20 }),
   ]);
@@ -49,7 +71,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const estimatedCostOfSales = averageGrossMarginPercent === null ? null : salesValue * (1 - averageGrossMarginPercent / 100);
   const costOfSales = estimatedCostOfSales;
   const expenseValue = expenses.reduce((sum, row) => sum + Number(row.amount), 0);
-  return NextResponse.json({ success: true, data: { companyType: company.type, openingInventory, purchases, expenses, products, sales, deposits, devices, statements, summary: { opening, purchaseValue, openingCreditPayables, salesValue, costOfSales, estimatedCostOfSales, averageGrossMarginPercent, averageMarginAsOf: company.retailAverageMarginAsOf, expenseValue, inventoryValue: opening + purchaseValue } } });
+  return NextResponse.json({ success: true, data: { companyType: branchId ? branches.find((b) => b.id === branchId)!.activityType : company.type, branchId, branches: await branchSummaries(companyId, branches), openingInventory: branchId ? null : openingInventory, purchases, expenses, products, sales, deposits, devices, statements, summary: { opening, purchaseValue, openingCreditPayables, salesValue, costOfSales, estimatedCostOfSales, averageGrossMarginPercent, averageMarginAsOf: company.retailAverageMarginAsOf, expenseValue, inventoryValue: opening + purchaseValue } } });
 }
 
 const productSchema = z.object({ action: z.literal("PRODUCT"), sku: z.string().trim().min(1), nameAr: z.string().trim().min(1), unit: z.string().trim().min(1).default("قطعة"), quantity: z.coerce.number().min(0), costPrice: z.coerce.number().min(0), salePrice: z.coerce.number().min(0) });

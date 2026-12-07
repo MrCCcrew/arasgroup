@@ -14,11 +14,14 @@ async function employeeCompany() {
 export async function GET() {
   const current = await employeeCompany();
   if (!current) return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 403 });
-  const [transactions, company] = await Promise.all([
+  const [transactions, company, bound] = await Promise.all([
     getRetailTransactions(current.companyId, current.session.id),
-    prisma.company.findUnique({ where: { id: current.companyId }, select: { type: true } }),
+    prisma.company.findUnique({ where: { id: current.companyId }, select: { type: true, nameAr: true } }),
+    prisma.userBranchAccess.findFirst({ where: { userId: current.session.id, companyId: current.companyId }, select: { branch: { select: { nameAr: true, activityType: true } } } }),
   ]);
-  return NextResponse.json({ success: true, data: { transactions, companyType: company?.type ?? null } });
+  // companyType is the activity the employee works under: the branch's own activity when bound to one.
+  const activity = bound?.branch.activityType ?? company?.type ?? null;
+  return NextResponse.json({ success: true, data: { transactions, companyType: activity, branchName: bound?.branch.nameAr ?? null, companyName: company?.nameAr ?? null } });
 }
 
 export async function POST(request: NextRequest) {

@@ -2,11 +2,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireRequestSession, assertCompanyAccess, assertPermission } from "@/lib/auth/access";
 import { prisma } from "@/lib/db";
+import { retailEnabledCompany } from "@/lib/retail/activity";
 import { takePreview } from "@/lib/owner-management/preview-store";
 import { uploadToR2 } from "@/lib/storage/r2";
 import { createJournalEntry, getCurrentFiscalYear, postJournalEntry } from "@/lib/accounting/journal-engine";
 
-const retailTypes = ["GROCERY", "CLOTHING_RETAIL", "FABRIC_RETAIL", "TAILORING_FABRIC_RETAIL", "TAILORING", "TOBACCO_SHISHA", "MOBILE_REPAIR_ACCESSORIES", "BARBER_SALON", "GIFTS_RETAIL"] as const;
 export const runtime = "nodejs";
 async function postKnetRevenue(companyId: string, userId: string, refId: string, date: Date, amount: number) {
   const company = await prisma.company.findUniqueOrThrow({ where: { id: companyId }, select: { type: true } });
@@ -22,7 +22,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const { companyId } = await params;
   const companyError = assertCompanyAccess(session, companyId); if (companyError) return companyError;
   const permissionError = assertPermission(session, "GROCERY", "UPDATE", { companyId }); if (permissionError) return permissionError;
-  const company = await prisma.company.findFirst({ where: { id: companyId, type: { in: [...retailTypes] }, isActive: true }, select: { id: true } });
+  const company = await retailEnabledCompany(companyId);
   if (!company) return NextResponse.json({ success: false, error: "Retail operations are not enabled" }, { status: 404 });
   const token = String((await request.json().catch(() => ({}))).token || ""); const preview = takePreview(token, companyId, session.id);
   if (!preview) return NextResponse.json({ success: false, error: "Preview expired. Upload the statement again." }, { status: 410 });

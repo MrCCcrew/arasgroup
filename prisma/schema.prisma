@@ -394,6 +394,8 @@ model GroceryProduct {
 model GrocerySaleInvoice {
   id String @id @default(cuid())
   companyId String
+  /// Branch the operation belongs to (null = company level). Used for per-branch accounts.
+  branchId String?
   invoiceNumber String
   date DateTime @db.Date
   amount Decimal @db.Decimal(18,3)
@@ -406,6 +408,7 @@ model GrocerySaleInvoice {
   createdAt DateTime @default(now())
   @@unique([companyId, invoiceNumber])
   @@index([companyId, date])
+  @@index([companyId, branchId])
   @@map("grocery_sale_invoices")
 }
 
@@ -426,6 +429,8 @@ model GroceryOpeningInventory {
 model GroceryPurchaseInvoice {
   id String @id @default(cuid())
   companyId String
+  /// Branch the operation belongs to (null = company level). Used for per-branch accounts.
+  branchId String?
   invoiceNumber String
   date DateTime @db.Date
   amount Decimal @db.Decimal(18,3)
@@ -441,12 +446,15 @@ model GroceryPurchaseInvoice {
   settlements GroceryPurchaseSettlement[]
   @@unique([companyId, invoiceNumber])
   @@index([companyId, date])
+  @@index([companyId, branchId])
   @@map("grocery_purchase_invoices")
 }
 
 model GroceryPurchaseSettlement {
   id String @id @default(cuid())
   companyId String
+  /// Branch the operation belongs to (null = company level). Used for per-branch accounts.
+  branchId String?
   purchaseInvoiceId String
   date DateTime @db.Date
   amount Decimal @db.Decimal(18,3)
@@ -460,6 +468,7 @@ model GroceryPurchaseSettlement {
   purchaseInvoice GroceryPurchaseInvoice @relation(fields: [purchaseInvoiceId], references: [id], onDelete: Cascade)
 
   @@index([companyId, date])
+  @@index([companyId, branchId])
   @@index([purchaseInvoiceId])
   @@map("grocery_purchase_settlements")
 }
@@ -467,6 +476,8 @@ model GroceryPurchaseSettlement {
 model GroceryOperatingExpense {
   id String @id @default(cuid())
   companyId String
+  /// Branch the operation belongs to (null = company level). Used for per-branch accounts.
+  branchId String?
   reference String
   date DateTime @db.Date
   amount Decimal @db.Decimal(18,3)
@@ -478,12 +489,15 @@ model GroceryOperatingExpense {
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
   @@unique([companyId, reference])
   @@index([companyId, date])
+  @@index([companyId, branchId])
   @@map("grocery_operating_expenses")
 }
 
 model GroceryDepositReceipt {
   id String @id @default(cuid())
   companyId String
+  /// Branch the operation belongs to (null = company level). Used for per-branch accounts.
+  branchId String?
   date DateTime @db.Date
   amount Decimal @db.Decimal(18,3)
   paymentMethod String @default("CASH")
@@ -494,6 +508,7 @@ model GroceryDepositReceipt {
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
   createdAt DateTime @default(now())
   @@index([companyId, date])
+  @@index([companyId, branchId])
   @@map("grocery_deposit_receipts")
 }
 

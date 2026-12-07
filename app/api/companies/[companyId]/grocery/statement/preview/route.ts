@@ -2,11 +2,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireRequestSession, assertCompanyAccess, assertPermission } from "@/lib/auth/access";
 import { prisma } from "@/lib/db";
+import { retailEnabledCompany } from "@/lib/retail/activity";
 import { extractPdfText } from "@/lib/owner-management/pdf-text";
 import { normalizeMid, parseNbkVisualRows } from "@/lib/owner-management/nbk-parser";
 import { savePreview } from "@/lib/owner-management/preview-store";
 
-const retailTypes = ["GROCERY", "CLOTHING_RETAIL", "FABRIC_RETAIL", "TAILORING_FABRIC_RETAIL", "TAILORING", "TOBACCO_SHISHA", "MOBILE_REPAIR_ACCESSORIES", "BARBER_SALON", "GIFTS_RETAIL"] as const;
 export const runtime = "nodejs";
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ companyId: string }> }) {
@@ -14,7 +14,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const { companyId } = await params;
   const companyError = assertCompanyAccess(session, companyId); if (companyError) return companyError;
   const permissionError = assertPermission(session, "GROCERY", "UPDATE", { companyId }); if (permissionError) return permissionError;
-  const company = await prisma.company.findFirst({ where: { id: companyId, type: { in: [...retailTypes] }, isActive: true }, select: { id: true } });
+  const company = await retailEnabledCompany(companyId);
   if (!company) return NextResponse.json({ success: false, error: "Retail operations are not enabled" }, { status: 404 });
   const file = (await request.formData()).get("file");
   if (!(file instanceof File) || file.type !== "application/pdf" || file.size === 0 || file.size > 15 * 1024 * 1024) return NextResponse.json({ success: false, error: "Attach a PDF statement up to 15 MB" }, { status: 400 });
