@@ -90,6 +90,8 @@ export default async function CompanyDashboardPage({ params }: Props) {
     where: { id: companyId },
     include: {
       bankAccounts: { where: { isActive: true } },
+      parentCompany: { select: { nameAr: true, nameEn: true } },
+      childCompanies: { where: { isActive: true }, select: { nameAr: true, nameEn: true }, orderBy: { nameAr: "asc" } },
       _count: {
         select: {
           employees: { where: { isActive: true, isDeleted: false } },
@@ -234,6 +236,13 @@ export default async function CompanyDashboardPage({ params }: Props) {
   if (canDo("REPORTS", "VIEW"))
     quickLinks.push({ href: `/dashboard/companies/${companyId}/reports`, label: locale === "en" ? "Reports" : "التقارير", color: "amber", icon: <FileText size={16} /> });
 
+  // Legal structure: a company that is legally a branch of another (e.g. Nahr Beirut under Bergen).
+  const relationLine = company.parentCompany
+    ? (locale === "en" ? `Part of ${company.parentCompany.nameEn || company.parentCompany.nameAr}` : `تابعة لـ ${company.parentCompany.nameAr}`)
+    : company.childCompanies.length
+      ? (locale === "en" ? `Companies under it: ${company.childCompanies.map((c) => c.nameEn || c.nameAr).join(", ")}` : `الشركات التابعة: ${company.childCompanies.map((c) => c.nameAr).join("، ")}`)
+      : "";
+
   if ((await getUiStyle()) === "modern") {
     const en = locale === "en";
     const typeLabel = companyTypeLabels[locale][company.type as keyof typeof companyTypeLabels.ar] ?? companyTypeLabel(company.type);
@@ -259,7 +268,7 @@ export default async function CompanyDashboardPage({ params }: Props) {
 
     return (
       <div>
-        <Header title={companyName} subtitle={typeLabel} companyId={companyId} />
+        <Header title={companyName} subtitle={relationLine ? `${typeLabel} · ${relationLine}` : typeLabel} companyId={companyId} />
 
         <div className="page-container flex flex-col gap-5">
           <section className="flex flex-wrap items-center gap-4 rounded-[24px] border border-[#E4E8F0] bg-card p-5">
@@ -433,7 +442,7 @@ export default async function CompanyDashboardPage({ params }: Props) {
     <div>
       <Header
         title={companyName}
-        subtitle={companyTypeLabels[locale][company.type as keyof typeof companyTypeLabels.ar] ?? companyTypeLabel(company.type)}
+        subtitle={[companyTypeLabels[locale][company.type as keyof typeof companyTypeLabels.ar] ?? companyTypeLabel(company.type), relationLine].filter(Boolean).join(" · ")}
         companyId={companyId}
       />
 

@@ -317,6 +317,26 @@ async function retailCompanyBranches(source: { id: string }) {
   }
 }
 
+
+// ---------------------------------------------------------------- 3c) legal sub-companies of Bergen International
+/** Companies that run separately but are legally branches of Bergen International General
+ * Trading: link them to it as their parent company. Their licenses, sections and books stay
+ * exactly as they are (making the licenses "sub" would switch off main-license sections). */
+const BERGEN_MAIN = "2004/4310";
+const BERGEN_CHILDREN = ["نهر بيروت للسجائر والتبغ ومستلزماتها", "جوهرة بيرجن للهدايا والكماليات", "بيرجن العالميه لغسيل وتلميع السيارات في مواقف المجمعات التجارية"];
+async function linkBergenChildren() {
+  log(`\n## الشركات التابعة لبيرجن العالمية`);
+  const parent = await prisma.company.findFirst({ where: { mainLicenseNumber: BERGEN_MAIN, isActive: true }, select: { id: true } });
+  if (!parent && APPLY) { warn.push("⚠️ شركة بيرجن العالمية مش موجودة — الربط اتخطّى"); return; }
+  for (const name of BERGEN_CHILDREN) {
+    const c = await prisma.company.findFirst({ where: { nameAr: { startsWith: name.slice(0, 20) }, isActive: true }, select: { id: true, nameAr: true, parentCompanyId: true } });
+    if (!c) { warn.push(`⚠️ "${name}" مش موجودة — اتخطّت`); continue; }
+    const done = parent && c.parentCompanyId === parent.id;
+    log(`- ${c.nameAr}: ${done ? "مربوطة قبل كده" : "تتربط بيرجن العالمية كشركة أم"}`);
+    if (APPLY && parent && !done) await prisma.company.update({ where: { id: c.id }, data: { parentCompanyId: parent.id } });
+  }
+}
+
 // ---------------------------------------------------------------- 4) attachments and linked records follow their owner
 /**
  * Attachments are shown per company: an employee's files only when the attachment's company
@@ -393,6 +413,7 @@ async function main() {
   const branches = await alWadiBranches(source);
   await mergeBack(source, branches);
   await retailCompanyBranches(source);
+  await linkBergenChildren();
   await reconcileAttachments();
 
   log(`\n## تنبيهات`);
