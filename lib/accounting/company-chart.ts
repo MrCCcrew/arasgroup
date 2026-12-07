@@ -73,7 +73,7 @@ export function companyChartTemplate(type: CompanyType): AccountTemplate[] {
     (!washOnly.has(account.code) || type === "CAR_WASH") &&
     (!investorOnly.has(account.code) || type === "DELIVERY")
   );
-  const retailTypes: CompanyType[] = ["TRADING", "GENERAL_TRADING", "GROCERY", "CLOTHING_RETAIL", "FABRIC_RETAIL", "TAILORING_FABRIC_RETAIL", "TOBACCO_SHISHA", "MOBILE_REPAIR_ACCESSORIES", "BARBER_SALON"];
+  const retailTypes: CompanyType[] = ["TRADING", "GENERAL_TRADING", "GROCERY", "CLOTHING_RETAIL", "FABRIC_RETAIL", "TAILORING_FABRIC_RETAIL", "TOBACCO_SHISHA", "MOBILE_REPAIR_ACCESSORIES"];
   if (retailTypes.includes(type)) {
     accounts.push(
       { code: "1060", nameAr: "مخزون البضاعة", type: "ASSET", normalBalance: "DEBIT", level: 3, parentCode: "10", subtype: "current_asset" },
@@ -143,9 +143,10 @@ export function companyChartTemplate(type: CompanyType): AccountTemplate[] {
   }
   if (type === "BARBER_SALON") {
     accounts.push(
-      { code: "1068", nameAr: "مخزون مستلزمات الصالون", type: "ASSET", normalBalance: "DEBIT", level: 3, parentCode: "10", subtype: "current_asset" },
+      // Salons carry no inventory: no stock or cost-of-goods accounts. Purchases are expensed to 5109.
+      { code: "1070", nameAr: "العملاء", type: "ASSET", normalBalance: "DEBIT", level: 3, parentCode: "10", subtype: "current_asset" },
       { code: "4058", nameAr: "إيرادات خدمات الحلاقة والصالون", type: "REVENUE", normalBalance: "CREDIT", level: 2, parentCode: "4", subtype: "operating_revenue" },
-      { code: "5109", nameAr: "مستلزمات صالون مستهلكة", type: "EXPENSE", normalBalance: "DEBIT", level: 2, parentCode: "5", subtype: "operating_expense" },
+      { code: "5109", nameAr: "مشتريات ومستلزمات الصالون", type: "EXPENSE", normalBalance: "DEBIT", level: 2, parentCode: "5", subtype: "operating_expense" },
     );
   }
   if (type === "CONTRACTING") {

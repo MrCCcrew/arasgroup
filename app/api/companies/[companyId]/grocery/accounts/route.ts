@@ -23,7 +23,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const parsed = schema.safeParse(await request.json().catch(() => null)); if (!parsed.success) return NextResponse.json({ success: false, error: "Please review the employee account details" }, { status: 400 });
   try {
     const input = parsed.data; const user = await prisma.$transaction(async tx => {
-      const role = await tx.role.upsert({ where: { name: "GROCERY_EMPLOYEE" }, update: { nameAr: "موظف بقالة - رفع المبيعات والإيداعات" }, create: { name: "GROCERY_EMPLOYEE", nameAr: "موظف بقالة - رفع المبيعات والإيداعات" } });
+      const role = await tx.role.upsert({ where: { name: "GROCERY_EMPLOYEE" }, update: { nameAr: "موظف عمليات - تسجيل المبيعات والمشتريات والمصروفات" }, create: { name: "GROCERY_EMPLOYEE", nameAr: "موظف عمليات - تسجيل المبيعات والمشتريات والمصروفات" } });
       return tx.user.create({ data: { email: input.email.toLowerCase(), nameAr: input.nameAr, nameEn: input.nameEn || null, phone: input.phone || null, passwordHash: await hash(input.password, 12), mustChangePassword: true, accountType: "GROCERY_EMPLOYEE", roles: { create: { roleId: role.id, companyId } }, companyAccess: { create: { companyId, roleId: role.id, canView: true, canCreate: true } } }, select: { id: true, nameAr: true, email: true, isActive: true } });
     });
     return NextResponse.json({ success: true, data: user }, { status: 201 });

@@ -63,7 +63,6 @@ function inventoryAccountCode(type: string) {
   if (type === "TAILORING") return "1063";
   if (type === "TOBACCO_SHISHA") return "1066";
   if (type === "MOBILE_REPAIR_ACCESSORIES") return "1067";
-  if (type === "BARBER_SALON") return "1068";
   return "1060";
 }
 
@@ -84,6 +83,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       // Older retail companies can predate their activity-specific chart accounts.
       // Always complete the chart before accepting an opening balance.
       const company = await prisma.company.findUniqueOrThrow({ where: { id: companyId }, select: { type: true } });
+      if (company.type === "BARBER_SALON") return NextResponse.json({ success: false, error: "الصالونات بدون مخزون، فمفيش رصيد مخزون أول المدة" }, { status: 400 });
       await prisma.$transaction((tx) => initializeCompanyChart(tx, companyId, company.type));
 
       const inventoryCode = inventoryAccountCode(company.type);

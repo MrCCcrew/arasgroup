@@ -662,7 +662,7 @@ export const SYSTEM_ROLES = [
   { name: "DELIVERY_OPERATIONS", nameAr: "مشرف / موظف عمليات" },
   { name: "CAR_WASH_SUPERVISOR", nameAr: "مشرف غسيل السيارات" },
   { name: "CONTRACTING_SITE_EMPLOYEE", nameAr: "موظف موقع مقاولات - رفع مستندات" },
-  { name: "GROCERY_EMPLOYEE", nameAr: "موظف بقالة - رفع المبيعات والإيداعات" },
+  { name: "GROCERY_EMPLOYEE", nameAr: "موظف عمليات - تسجيل المبيعات والمشتريات والمصروفات" },
   { name: "HR_MANDOB", nameAr: "موظف المعاملات / مندوب" },
   { name: "INVESTOR_VIEWER", nameAr: "مستخدم متابعة المسئولين والمديرين" },
   { name: "READ_ONLY", nameAr: "قراءة فقط" },

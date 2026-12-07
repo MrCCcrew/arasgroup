@@ -18,7 +18,8 @@ function codesFor(type: string) {
   if (type === "TAILORING") return { inventory: "1063", revenue: "4055" };
   if (type === "TOBACCO_SHISHA") return { inventory: "1066", revenue: "4056" };
   if (type === "MOBILE_REPAIR_ACCESSORIES") return { inventory: "1067", revenue: "4057" };
-  if (type === "BARBER_SALON") return { inventory: "1068", revenue: "4058" };
+  // Salons carry no stock: purchases are expensed to 5109 instead of an inventory account.
+  if (type === "BARBER_SALON") return { inventory: "5109", revenue: "4058" };
   return { inventory: "1060", revenue: "4050" };
 }
 function paymentAccount(method: string, kind: Exclude<Kind, "STATEMENT">) {

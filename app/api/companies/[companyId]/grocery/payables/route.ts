@@ -15,7 +15,7 @@ function inventoryCode(type: string) {
   if (type === "TAILORING") return "1063";
   if (type === "TOBACCO_SHISHA") return "1066";
   if (type === "MOBILE_REPAIR_ACCESSORIES") return "1067";
-  if (type === "BARBER_SALON") return "1068";
+  if (type === "BARBER_SALON") return "5109"; // salons carry no stock: purchases are expensed
   return "1060";
 }
 function paymentCode(method: string) { return method === "BANK" ? "1010" : "1000"; }
