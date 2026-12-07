@@ -195,10 +195,12 @@ async function alWadiBranches(source: { id: string }) {
 // ---------------------------------------------------------------- 3) tailor companies -> Al Wadi branches
 async function mergeBack(source: { id: string }, branchByLicense: Map<string, string>) {
   for (const m of MERGE_BACK) {
-    await prisma.$transaction(async (tx) => {
-      const c = await tx.company.findFirst({ where: { nameAr: m.companyName, id: { not: source.id } }, select: { id: true, isActive: true, type: true } });
-      if (!c) { warn.push(`⚠️ شركة "${m.companyName}" مش موجودة — اتخطّت`); return; }
-      log(`\n## دمج "${m.companyName}" → فرع الوادي الفضي (ترخيص ${m.intoLicense})`);
+    // The same name can exist more than once (an older disabled copy and an active one): handle all.
+    const matches = await prisma.company.findMany({ where: { nameAr: m.companyName, id: { not: source.id } }, select: { id: true }, orderBy: { createdAt: "asc" } });
+    if (!matches.length) { warn.push(`⚠️ شركة "${m.companyName}" مش موجودة — اتخطّت`); continue; }
+    for (const match of matches) await prisma.$transaction(async (tx) => {
+      const c = await tx.company.findUniqueOrThrow({ where: { id: match.id }, select: { id: true, isActive: true, type: true } });
+      log(`\n## دمج "${m.companyName}"${matches.length > 1 ? ` (نسخة ${matches.findIndex((x) => x.id === c.id) + 1} من ${matches.length})` : ""} → فرع الوادي الفضي (ترخيص ${m.intoLicense})`);
       if (!c.isActive) log(`(الشركة متعطلة بالفعل — هنكمّل تنظيف التراخيص والموظفين)`);
       const target = await tx.license.findFirst({ where: { companyId: source.id, licenseNumber: m.intoLicense } });
       const branchId = branchByLicense.get(m.intoLicense) ?? target?.branchId ?? null;
