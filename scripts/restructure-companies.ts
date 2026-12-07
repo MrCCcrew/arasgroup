@@ -90,23 +90,45 @@ async function employeesOn(tx: Tx, companyId: string, licenseIds: string[]) {
   });
 }
 
-/** Branch name: the license's commercial name, plus its number when that name repeats. */
-function branchName(name: string, no: string, repeated: boolean) {
-  return repeated ? `${name.trim()} (${no})` : name.trim();
+type NamedLicense = { id: string; licenseNumber: string; commercialNameAr: string; ownerOrInvestorNameAr?: string | null; managerName?: string | null };
+/** Branch names for a set of licenses: the commercial name; when two share it, the responsible
+ * person (owner/investor, else manager) tells them apart, or the license number if that does not. */
+function branchNames(subs: NamedLicense[]) {
+  const byName = new Map<string, NamedLicense[]>();
+  for (const s of subs) byName.set(s.commercialNameAr.trim(), [...(byName.get(s.commercialNameAr.trim()) ?? []), s]);
+  const out = new Map<string, string>();
+  for (const [name, group] of byName) {
+    if (group.length === 1) { out.set(group[0].id, name); continue; }
+    const who = (s: NamedLicense) => (s.ownerOrInvestorNameAr || s.managerName || "").trim();
+    const counts = new Map<string, number>();
+    for (const s of group) counts.set(who(s), (counts.get(who(s)) ?? 0) + 1);
+    for (const s of group) out.set(s.id, who(s) && counts.get(who(s)) === 1 ? `${name} — ${who(s)}` : `${name} (${s.licenseNumber})`);
+  }
+  return out;
+}
+
+/** Renames a branch only when it still carries a name this script gave it (commercial name, or
+ * commercial name + license number); a name someone typed by hand is kept. */
+async function renameIfAuto(tx: Tx, branchId: string, lic: { licenseNumber: string; commercialNameAr: string }, name: string) {
+  const current = (await tx.branch.findUnique({ where: { id: branchId }, select: { nameAr: true } }))?.nameAr ?? "";
+  const base = lic.commercialNameAr.trim();
+  const auto = current === base || current === `${base} (${lic.licenseNumber})`;
+  if (auto && current !== name) { log(`  ↳ اسم الفرع: "${current}" ← "${name}"`); return { nameAr: name }; }
+  return {};
 }
 
 async function ensureBranch(tx: Tx, companyId: string, lic: { id: string; licenseNumber: string; commercialNameAr: string; investorId: string | null; branchId: string | null }, name: string, activityType: CompanyType | null) {
   if (lic.branchId) {
     const b = await tx.branch.findUnique({ where: { id: lic.branchId }, select: { id: true, companyId: true } });
     if (b && b.companyId === companyId) {
-      if (APPLY) await tx.branch.update({ where: { id: b.id }, data: { activityType } });
+      if (APPLY) await tx.branch.update({ where: { id: b.id }, data: { activityType, ...(await renameIfAuto(tx, b.id, lic, name)) } });
       return { id: b.id, created: false };
     }
   }
   const linked = await tx.branch.findFirst({ where: { companyId, mainLicenseId: lic.id }, select: { id: true } });
   if (linked) {
     if (APPLY) {
-      await tx.branch.update({ where: { id: linked.id }, data: { activityType } });
+      await tx.branch.update({ where: { id: linked.id }, data: { activityType, ...(await renameIfAuto(tx, linked.id, lic, name)) } });
       await tx.license.update({ where: { id: lic.id }, data: { branchId: linked.id } });
     }
     return { id: linked.id, created: false };
@@ -146,11 +168,10 @@ async function extractMain(source: { id: string; groupId: string }, spec: { no: 
       await tx.license.updateMany({ where: { id: { in: subs.map((s) => s.id) } }, data: { companyId, branchId: null } });
     }
     const activeSubs = subs.filter((s) => s.status === "ACTIVE");
-    const nameCount = new Map<string, number>();
-    for (const s of activeSubs) nameCount.set(s.commercialNameAr.trim(), (nameCount.get(s.commercialNameAr.trim()) ?? 0) + 1);
+    const names = branchNames(activeSubs);
     const branchOfLicense = new Map<string, string>();
     for (const s of activeSubs) {
-      const bName = branchName(s.commercialNameAr, s.licenseNumber, (nameCount.get(s.commercialNameAr.trim()) ?? 0) > 1);
+      const bName = names.get(s.id)!;
       const b = await ensureBranch(tx, companyId, { ...s, branchId: null }, bName, null);
       branchOfLicense.set(s.id, b.id);
       log(`- فرع: ${bName} (ترخيص ${s.licenseNumber})`);
@@ -175,13 +196,12 @@ async function alWadiBranches(source: { id: string }) {
     const main = await tx.license.findFirst({ where: { companyId: source.id, licenseNumber: AL_WADI_MAIN, isMainLicense: true } });
     if (!main) { warn.push(`⚠️ ترخيص الوادي الفضي الرئيسي ${AL_WADI_MAIN} مش موجود`); return; }
     const subs = await tx.license.findMany({ where: { companyId: source.id, mainLicenseId: main.id, status: "ACTIVE" }, orderBy: { licenseNumber: "asc" } });
-    const nameCount = new Map<string, number>();
-    for (const s of subs) nameCount.set(s.commercialNameAr.trim(), (nameCount.get(s.commercialNameAr.trim()) ?? 0) + 1);
+    const names = branchNames(subs);
     log(`\n## شركة الوادي الفضي — الفروع`);
     for (const s of subs) {
       const activity = AL_WADI_BRANCH_ACTIVITY[s.licenseNumber];
       if (!activity) { warn.push(`⚠️ فرع الوادي الفضي ${s.licenseNumber} ${s.commercialNameAr} مش في قايمة الأنشطة — اتخطّى`); continue; }
-      const bName = branchName(s.commercialNameAr, s.licenseNumber, (nameCount.get(s.commercialNameAr.trim()) ?? 0) > 1);
+      const bName = names.get(s.id)!;
       const b = await ensureBranch(tx, source.id, s, bName, activity);
       result.set(s.licenseNumber, b.id);
       const emps = await employeesOn(tx, source.id, [s.id]);
@@ -302,11 +322,10 @@ async function retailCompanyBranches(source: { id: string }) {
     await prisma.$transaction(async (tx) => {
       const subs = await tx.license.findMany({ where: { companyId: c.id, isMainLicense: false, status: "ACTIVE" }, orderBy: { licenseNumber: "asc" } });
       if (!subs.length) return;
-      const nameCount = new Map<string, number>();
-      for (const sub of subs) nameCount.set(sub.commercialNameAr.trim(), (nameCount.get(sub.commercialNameAr.trim()) ?? 0) + 1);
+      const names = branchNames(subs);
       const lines: string[] = [];
       for (const sub of subs) {
-        const bName = branchName(sub.commercialNameAr, sub.licenseNumber, (nameCount.get(sub.commercialNameAr.trim()) ?? 0) > 1);
+        const bName = names.get(sub.id)!;
         const b = await ensureBranch(tx, c.id, sub, bName, null);
         const emps = await employeesOn(tx, c.id, [sub.id]);
         if (APPLY && emps.length && !b.id.startsWith("(")) await tx.employee.updateMany({ where: { id: { in: emps.map((e) => e.id) } }, data: { branchId: b.id } });
