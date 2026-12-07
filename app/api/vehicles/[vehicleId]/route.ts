@@ -34,6 +34,7 @@ const updateSchema = z.object({
   municipalityCardExpiryDate: z.string().optional().nullable().transform((v) => (v ? new Date(v) : null)),
   advertisingCardNumber: z.string().optional().nullable(),
   advertisingCardExpiryDate: z.string().optional().nullable().transform((v) => (v ? new Date(v) : null)),
+  foodLicenseExpiryDate: z.string().optional().nullable().transform((v) => (v === undefined ? undefined : v ? new Date(v) : null)),
   notes: z.string().optional().nullable(),
 });
 
@@ -61,6 +62,8 @@ export async function PATCH(request: NextRequest, { params }: Props) {
 
     const normalizedData = {
       ...parsed.data,
+      // تاريخ التأمين مخزّن في حقلين قديم وجديد — نحدّثهم مع بعض علشان التنبيه يختفي
+      ...(body.insuranceExpiry !== undefined ? { insuranceExpiryDate: parsed.data.insuranceExpiry } : {}),
       plateNumber: normalizeVehicleString(parsed.data.plateNumber) ?? undefined,
       fuelCardNumber: normalizeVehicleString(parsed.data.fuelCardNumber),
     };

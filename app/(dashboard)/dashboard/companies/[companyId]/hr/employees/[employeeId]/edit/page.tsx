@@ -157,6 +157,11 @@ interface FormState {
   residencyExpiry: string;
   licenseNumber: string;
   licenseExpiry: string;
+  passportExpiryDate: string;
+  healthCardExpiryDate: string;
+  municipalityCardExpiryDate: string;
+  visaNumber: string;
+  visaExpiryDate: string;
   phone: string;
   residentialAddress: string;
   joinDate: string;
@@ -210,6 +215,11 @@ export default function EditEmployeePage() {
     residencyExpiry: "",
     licenseNumber: "",
     licenseExpiry: "",
+    passportExpiryDate: "",
+    healthCardExpiryDate: "",
+    municipalityCardExpiryDate: "",
+    visaNumber: "",
+    visaExpiryDate: "",
     phone: "",
     residentialAddress: "",
     joinDate: "",
@@ -303,6 +313,11 @@ export default function EditEmployeePage() {
           residencyExpiry: toInputDate(e.residencyExpiry),
           licenseNumber: e.licenseNumber ?? "",
           licenseExpiry: toInputDate(e.licenseExpiry),
+          passportExpiryDate: toInputDate(e.passportExpiryDate),
+          healthCardExpiryDate: toInputDate(e.healthCardExpiryDate),
+          municipalityCardExpiryDate: toInputDate(e.municipalityCardExpiryDate),
+          visaNumber: e.visaNumber ?? "",
+          visaExpiryDate: toInputDate(e.visaExpiryDate),
           phone: e.phone ?? "",
           residentialAddress: e.residentialAddress ?? "",
           joinDate: toInputDate(e.joinDate),
@@ -356,6 +371,11 @@ export default function EditEmployeePage() {
           residencyExpiry: form.residencyExpiry || undefined,
           licenseNumber: form.licenseNumber || undefined,
           licenseExpiry: form.licenseExpiry || undefined,
+          passportExpiryDate: form.passportExpiryDate || null,
+          healthCardExpiryDate: form.healthCardExpiryDate || null,
+          municipalityCardExpiryDate: form.municipalityCardExpiryDate || null,
+          visaNumber: form.visaNumber || null,
+          visaExpiryDate: form.visaExpiryDate || null,
           phone: form.phone || undefined,
           residentialAddress: form.residentialAddress.trim() || null,
           joinDate: form.joinDate || undefined,
@@ -742,6 +762,7 @@ export default function EditEmployeePage() {
                 </label>
                 <input
                   type="date"
+                  name="residencyExpiry"
                   value={form.residencyExpiry}
                   onChange={(e) => setField("residencyExpiry", e.target.value)}
                   className="input-field w-full"
@@ -776,8 +797,48 @@ export default function EditEmployeePage() {
                 </label>
                 <input
                   type="date"
+                  name="licenseExpiry"
                   value={form.licenseExpiry}
                   onChange={(e) => setField("licenseExpiry", e.target.value)}
+                  className="input-field w-full"
+                />
+              </div>
+              {(
+                [
+                  ["passportExpiryDate", "Passport expiry date", "تاريخ انتهاء الجواز"],
+                  ["healthCardExpiryDate", "Health card expiry date", "تاريخ انتهاء كارت الصحة"],
+                  ["municipalityCardExpiryDate", "Municipality card expiry date", "تاريخ انتهاء بطاقة البلدية"],
+                ] as const
+              ).map(([key, en, ar]) => (
+                <div key={key}>
+                  <label className="mb-1.5 block text-sm font-medium">{locale === "en" ? en : ar}</label>
+                  <input
+                    type="date"
+                    name={key}
+                    value={form[key]}
+                    onChange={(e) => setField(key, e.target.value)}
+                    className="input-field w-full"
+                  />
+                </div>
+              ))}
+              <div>
+                <label className="mb-1.5 block text-sm font-medium">{locale === "en" ? "Visa number" : "رقم الفيزا"}</label>
+                <input
+                  type="text"
+                  name="visaNumber"
+                  value={form.visaNumber}
+                  onChange={(e) => setField("visaNumber", e.target.value)}
+                  className="input-field w-full"
+                  dir="ltr"
+                />
+              </div>
+              <div>
+                <label className="mb-1.5 block text-sm font-medium">{locale === "en" ? "Visa expiry date" : "تاريخ انتهاء الفيزا"}</label>
+                <input
+                  type="date"
+                  name="visaExpiryDate"
+                  value={form.visaExpiryDate}
+                  onChange={(e) => setField("visaExpiryDate", e.target.value)}
                   className="input-field w-full"
                 />
               </div>

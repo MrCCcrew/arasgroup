@@ -313,3 +313,14 @@
   .finance-workspace thead { display: table-header-group; }
   .finance-workspace tr { break-inside: avoid; }
 }
+
+/* الحقل اللي اتفتح من رابط "تحديث البيانات" — يتلوّن لحظات علشان يبان */
+@keyframes focus-target-flash {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0); }
+  20%, 60% { box-shadow: 0 0 0 4px rgba(245, 158, 11, 0.55); }
+}
+.focus-target-flash {
+  border-radius: 0.5rem;
+  background-color: rgba(254, 243, 199, 0.6);
+  animation: focus-target-flash 1.6s ease-in-out 2;
+}

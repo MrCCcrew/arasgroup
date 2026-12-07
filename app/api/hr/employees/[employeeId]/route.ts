@@ -41,6 +41,11 @@ const updateSchema = z.object({
   residencyExpiry: optionalString,
   licenseNumber: optionalString,
   licenseExpiry: optionalString,
+  passportExpiryDate: optionalString,
+  healthCardExpiryDate: optionalString,
+  municipalityCardExpiryDate: optionalString,
+  visaNumber: optionalString,
+  visaExpiryDate: optionalString,
   phone: optionalString,
   residentialAddress: z.string().trim().max(191).optional().nullable(),
   joinDate: optionalString,
@@ -231,6 +236,16 @@ export async function PATCH(request: NextRequest, { params }: Ctx) {
       return NextResponse.json({ success: false, error: licenseExpiry.error }, { status: 400 });
     }
 
+    const extraDates = {
+      passportExpiryDate: parseOptionalDate(parsed.data.passportExpiryDate, "تاريخ انتهاء الجواز غير صالح"),
+      healthCardExpiryDate: parseOptionalDate(parsed.data.healthCardExpiryDate, "تاريخ انتهاء كارت الصحة غير صالح"),
+      municipalityCardExpiryDate: parseOptionalDate(parsed.data.municipalityCardExpiryDate, "تاريخ انتهاء بطاقة البلدية غير صالح"),
+      visaExpiryDate: parseOptionalDate(parsed.data.visaExpiryDate, "تاريخ انتهاء الفيزا غير صالح"),
+    };
+    for (const d of Object.values(extraDates)) {
+      if (d.error) return NextResponse.json({ success: false, error: d.error }, { status: 400 });
+    }
+
     if (branchId) {
       const branch = await prisma.branch.findFirst({
         where: { id: branchId, companyId: existingEmployee.companyId },
@@ -319,6 +334,12 @@ export async function PATCH(request: NextRequest, { params }: Ctx) {
       ...(parsed.data.joinDate !== undefined ? { joinDate: joinDate.value } : {}),
       ...(parsed.data.residencyExpiry !== undefined ? { residencyExpiry: residencyExpiry.value } : {}),
       ...(parsed.data.licenseExpiry !== undefined ? { licenseExpiry: licenseExpiry.value } : {}),
+      ...(parsed.data.visaNumber !== undefined ? { visaNumber: normalizeOptionalString(parsed.data.visaNumber) } : {}),
+      ...(Object.fromEntries(
+        (Object.keys(extraDates) as (keyof typeof extraDates)[])
+          .filter((k) => parsed.data[k] !== undefined)
+          .map((k) => [k, extraDates[k].value]),
+      ) as Pick<Prisma.EmployeeUpdateInput, keyof typeof extraDates>),
     };
 
     const employee = await prisma.$transaction(async (tx) => {

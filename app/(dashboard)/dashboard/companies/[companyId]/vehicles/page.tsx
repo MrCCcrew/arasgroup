@@ -163,6 +163,7 @@ export type VehicleRow = {
   municipalityCardExpiryDate: Date | null;
   advertisingCardNumber: string | null;
   advertisingCardExpiryDate: Date | null;
+  foodLicenseExpiryDate: Date | null;
   notes: string | null;
   licenseId: string | null;
   branch: { nameAr: string; nameEn: string | null } | null;

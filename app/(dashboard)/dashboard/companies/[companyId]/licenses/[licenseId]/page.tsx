@@ -1,7 +1,7 @@
 ﻿"use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { useParams, useRouter } from "next/navigation";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import {
   ArrowRight, FileText, Building2, Users, Car, Shield,
   Megaphone, Truck, Globe, UserCheck, FileCheck, BarChart3,
@@ -162,19 +162,34 @@ function VersionHistory({ versions, sectionType, onDeleteVersion }: { versions: 
 
 // ─── Section Card ─────────────────────────────────────────────────────────────
 
+// القسم المطلوب فتحه مباشرة من رابط "تحديث البيانات" (?section=...)
+const AutoSectionContext = createContext<{ key: string | null; consume: () => void }>({ key: null, consume: () => {} });
+
 function SectionCard({
-  icon: Icon, title, status, subtitle, children, onEdit, editLabel, onDelete, fileUrl, lastUpdatedAt,
+  icon: Icon, title, status, subtitle, children, onEdit, editLabel, onDelete, fileUrl, lastUpdatedAt, sectionKey,
 }: {
   icon: React.ElementType; title: string; status: CardStatus;
   subtitle?: string; children?: React.ReactNode;
   onEdit?: () => void; editLabel?: string;
   onDelete?: () => void;
   fileUrl?: string | null; lastUpdatedAt?: string | null;
+  sectionKey?: string;
 }) {
-  const [open, setOpen] = useState(false);
+  const auto = useContext(AutoSectionContext);
+  const isTarget = !!sectionKey && auto.key === sectionKey;
+  const [open, setOpen] = useState(isTarget);
+  const cardRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!isTarget) return;
+    auto.consume();
+    cardRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    onEdit?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isTarget]);
 
   return (
-    <div className={`rounded-xl border-2 transition-all ${statusRing(status)}`}>
+    <div ref={cardRef} data-section={sectionKey} className={`rounded-xl border-2 transition-all ${statusRing(status)} ${isTarget ? "ring-4 ring-amber-400/60" : ""}`}>
       <div className="flex items-center">
       <button
         type="button"
@@ -328,6 +343,12 @@ function FileUploadField({
 export default function LicenseDetailPage() {
   const { companyId, licenseId } = useParams<{ companyId: string; licenseId: string }>();
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const [autoSectionUsed, setAutoSectionUsed] = useState(false);
+  const autoSection = {
+    key: autoSectionUsed ? null : searchParams.get("section"),
+    consume: () => setAutoSectionUsed(true),
+  };
 
   const [license, setLicense] = useState<LicenseBase | null>(null);
   const [sections, setSections] = useState<Sections | null>(null);
@@ -687,6 +708,7 @@ export default function LicenseDetailPage() {
   const STATUS_LABELS: Record<string, string> = { ACTIVE: "فعال", EXPIRED: "منتهي", SUSPENDED: "موقوف", CANCELLED: "ملغاة" };
 
   return (
+    <AutoSectionContext.Provider value={autoSection}>
     <div>
       <Header
         title={license.commercialNameAr}
@@ -840,7 +862,7 @@ export default function LicenseDetailPage() {
           </SectionCard>
 
           {/* [3] الترخيص التجاري — handled via basic license PATCH */}
-          <SectionCard icon={FileCheck} title="الترخيص التجاري" status={expiryStatus(license.licenseExpiryDate)}
+          <SectionCard icon={FileCheck} title="الترخيص التجاري" sectionKey="commercial_license" status={expiryStatus(license.licenseExpiryDate)}
             fileUrl={commercialLicenseAttachment?.filePath} lastUpdatedAt={commercialLicenseAttachment?.createdAt ?? license.updatedAt ?? null}
             onDelete={hasStoredSection("commercial_license", undefined, "COMMERCIAL_LICENSE", license.licenseExpiryDate ?? license.issueDate ?? license.commercialRegNo) ? () => deleteSimpleSection("commercial_license", "بيانات وملف الترخيص التجاري") : undefined}
             subtitle={license.licenseExpiryDate ? `ينتهي ${fmt(license.licenseExpiryDate)}` : "لم يُدخل تاريخ الانتهاء"}
@@ -952,7 +974,7 @@ export default function LicenseDetailPage() {
 
           {/* [6] ترخيص الاستيراد */}
           {isMainLicense && (
-          <SectionCard icon={Globe} title="ترخيص الاستيراد العام" status={statusMap.import_license}
+          <SectionCard icon={Globe} title="ترخيص الاستيراد العام" sectionKey="import_license" status={statusMap.import_license}
             fileUrl={documentFile("import_license", s?.importLicenseDoc?.fileUrl, "IMPORT_LICENSE")} lastUpdatedAt={documentUpdatedAt("import_license", recordUpdatedAt(s?.importLicenseDoc), "IMPORT_LICENSE")}
             onDelete={hasStoredSection("import_license", s?.importLicenseDoc, "IMPORT_LICENSE") ? () => deleteSimpleSection("import_license", "ترخيص الاستيراد العام") : undefined}
             subtitle={s?.importLicenseDoc ? `ينتهي ${fmt(s.importLicenseDoc.endDate)}` : "اختياري — لم يُدخل"}
@@ -979,7 +1001,7 @@ export default function LicenseDetailPage() {
           )}
 
           {/* [7] ترخيص الإعلان */}
-          <SectionCard icon={Megaphone} title="ترخيص الإعلان" status={statusMap.advertising}
+          <SectionCard icon={Megaphone} title="ترخيص الإعلان" sectionKey="advertising" status={statusMap.advertising}
             fileUrl={documentFile("advertising", s?.advertisingDetails?.fileUrl, "ADVERTISING_LICENSE")} lastUpdatedAt={documentUpdatedAt("advertising", recordUpdatedAt(s?.advertisingDetails), "ADVERTISING_LICENSE")}
             onDelete={hasStoredSection("advertising", s?.advertisingDetails, "ADVERTISING_LICENSE", license.advertisingLicenseExpiryDate) ? () => deleteSimpleSection("advertising", "ترخيص الإعلان") : undefined}
             subtitle={license.advertisingLicenseExpiryDate ? `ينتهي ${fmt(license.advertisingLicenseExpiryDate)}` : "لم يُدخل بعد"}
@@ -1009,7 +1031,7 @@ export default function LicenseDetailPage() {
           </SectionCard>
 
           {/* [8] رخصة الإطفاء */}
-          <SectionCard icon={Shield} title="رخصة الإطفاء" status={statusMap.fire_safety}
+          <SectionCard icon={Shield} title="رخصة الإطفاء" sectionKey="fire_safety" status={statusMap.fire_safety}
             fileUrl={documentFile("fire_safety", s?.fireSafetyCert?.fileUrl, "FIRE_SAFETY_CERT")} lastUpdatedAt={documentUpdatedAt("fire_safety", recordUpdatedAt(s?.fireSafetyCert), "FIRE_SAFETY_CERT")}
             onDelete={hasStoredSection("fire_safety", s?.fireSafetyCert, "FIRE_SAFETY_CERT", license.fireLicenseExpiryDate) ? () => deleteSimpleSection("fire_safety", "رخصة الإطفاء") : undefined}
             subtitle={license.fireLicenseExpiryDate ? `ينتهي ${fmt(license.fireLicenseExpiryDate)}` : "لم يُدخل بعد"}
@@ -1032,7 +1054,7 @@ export default function LicenseDetailPage() {
             )}
           </SectionCard>
 
-          <SectionCard icon={Shield} title="الترخيص الصحي" status={statusMap.health_license}
+          <SectionCard icon={Shield} title="الترخيص الصحي" sectionKey="health_license" status={statusMap.health_license}
             fileUrl={documentFile("health_license", s?.healthLicense?.fileUrl, "HEALTH_LICENSE")} lastUpdatedAt={documentUpdatedAt("health_license", recordUpdatedAt(s?.healthLicense), "HEALTH_LICENSE")}
             onDelete={hasStoredSection("health_license", s?.healthLicense, "HEALTH_LICENSE", license.healthLicenseExpiryDate) ? () => deleteSimpleSection("health_license", "الترخيص الصحي") : undefined}
             subtitle={license.healthLicenseExpiryDate ? `ينتهي ${fmt(license.healthLicenseExpiryDate)}` : "لم يُدخل بعد"}
@@ -1042,7 +1064,7 @@ export default function LicenseDetailPage() {
             <VersionHistory versions={documentVersions} sectionType="health_license" onDeleteVersion={deleteDocumentVersion} />
           </SectionCard>
 
-          <SectionCard icon={FileCheck} title={"\u0634\u0647\u0627\u062f\u0629 \u063a\u0631\u0641\u0629 \u0627\u0644\u062a\u062c\u0627\u0631\u0629"} status={statusMap.chamber_commerce}
+          <SectionCard icon={FileCheck} title={"\u0634\u0647\u0627\u062f\u0629 \u063a\u0631\u0641\u0629 \u0627\u0644\u062a\u062c\u0627\u0631\u0629"} sectionKey="chamber_commerce" status={statusMap.chamber_commerce}
             fileUrl={documentFile("chamber_commerce", s?.chamberOfCommerceCert?.fileUrl, "CHAMBER_OF_COMMERCE_CERT")} lastUpdatedAt={documentUpdatedAt("chamber_commerce", recordUpdatedAt(s?.chamberOfCommerceCert), "CHAMBER_OF_COMMERCE_CERT")}
             onDelete={hasStoredSection("chamber_commerce", s?.chamberOfCommerceCert, "CHAMBER_OF_COMMERCE_CERT", license.chamberOfCommerceExpiryDate) ? () => deleteSimpleSection("chamber_commerce", "\u0634\u0647\u0627\u062f\u0629 \u063a\u0631\u0641\u0629 \u0627\u0644\u062a\u062c\u0627\u0631\u0629") : undefined}
             subtitle={license.chamberOfCommerceExpiryDate ? `\u064a\u0646\u062a\u0647\u064a ${fmt(license.chamberOfCommerceExpiryDate)}` : "\u0644\u0645 \u064a\u064f\u062f\u062e\u0644 \u0628\u0639\u062f"}
@@ -1057,7 +1079,7 @@ export default function LicenseDetailPage() {
           </SectionCard>
 
           {/* [9] اعتماد المرور */}
-          <SectionCard icon={Car} title="اعتماد المرور" status={statusMap.traffic_cert}
+          <SectionCard icon={Car} title="اعتماد المرور" sectionKey="traffic_cert" status={statusMap.traffic_cert}
             fileUrl={documentFile("traffic_cert", s?.trafficCert?.fileUrl, "TRAFFIC_CERT")} lastUpdatedAt={documentUpdatedAt("traffic_cert", recordUpdatedAt(s?.trafficCert), "TRAFFIC_CERT")}
             onDelete={hasStoredSection("traffic_cert", s?.trafficCert, "TRAFFIC_CERT", license.trafficCertExpiryDate) ? () => deleteSimpleSection("traffic_cert", "اعتماد المرور") : undefined}
             subtitle={license.trafficCertExpiryDate ? `ينتهي ${fmt(license.trafficCertExpiryDate)}` : "لم يُدخل بعد"}
@@ -1081,7 +1103,7 @@ export default function LicenseDetailPage() {
 
           {/* [10] اعتماد الجمارك */}
           {isMainLicense && (
-          <SectionCard icon={Truck} title="اعتماد الجمارك" status={statusMap.customs_cert}
+          <SectionCard icon={Truck} title="اعتماد الجمارك" sectionKey="customs_cert" status={statusMap.customs_cert}
             fileUrl={documentFile("customs_cert", s?.customsCert?.fileUrl, "CUSTOMS_CERT")} lastUpdatedAt={documentUpdatedAt("customs_cert", recordUpdatedAt(s?.customsCert), "CUSTOMS_CERT")}
             onDelete={hasStoredSection("customs_cert", s?.customsCert, "CUSTOMS_CERT", license.customsCertExpiryDate) ? () => deleteSimpleSection("customs_cert", "اعتماد الجمارك") : undefined}
             subtitle={license.customsCertExpiryDate ? `ينتهي ${fmt(license.customsCertExpiryDate)}` : "اختياري — لم يُدخل"}
@@ -1159,7 +1181,7 @@ export default function LicenseDetailPage() {
 
           {/* [13] تأمين إصابات العمل */}
           {isMainLicense && (
-          <SectionCard icon={Shield} title="تأمين إصابات العمل" status={statusMap.work_injury}
+          <SectionCard icon={Shield} title="تأمين إصابات العمل" sectionKey="work_injury" status={statusMap.work_injury}
             fileUrl={latestWorkInjury?.fileUrl} lastUpdatedAt={latestWorkInjury?.updatedAt ?? latestWorkInjury?.createdAt}
             subtitle={latestWorkInjury ? `${latestWorkInjury.year} · الربع ${latestWorkInjury.quarter} · ينتهي سجل الربع ${fmt(latestWorkInjuryQuarterExpiry?.toISOString() ?? null)}${latestWorkInjury.endDate ? ` · الشهادة تنتهي ${fmt(latestWorkInjury.endDate)}` : ""}` : "لم تُدخل وثيقة بعد"}
             onEdit={() => openModal("work_injury", { year: new Date().getFullYear(), quarter: String(Math.floor(new Date().getMonth() / 3) + 1), policyNumber: "", certificateNo: "", startDate: "", endDate: "", fileUrl: "" })}
@@ -1268,10 +1290,10 @@ export default function LicenseDetailPage() {
         <Modal title="عقد التأسيس" wide onClose={() => setModal(null)}>
           <div className="space-y-3">
             <div className="grid grid-cols-2 gap-3">
-              <div><label className="form-label">تاريخ العقد</label><input type="date" className="input-field w-full" value={form.contractDate as string ?? ""} onChange={f("contractDate")} /></div>
+              <div><label className="form-label">تاريخ العقد</label><input type="date" className="input-field w-full" name="contractDate" value={form.contractDate as string ?? ""} onChange={f("contractDate")} /></div>
             </div>
               <FileUploadField value={form.fileUrl as string ?? ""} onChange={setFileUrl} licenseId={licenseId} label="ملف العقد" documentCategory="ESTABLISHMENT_CONTRACT" />
-            <div><label className="form-label">ملاحظات</label><textarea className="input-field w-full" rows={2} value={form.notes as string ?? ""} onChange={f("notes")} /></div>
+            <div><label className="form-label">ملاحظات</label><textarea className="input-field w-full" rows={2} name="notes" value={form.notes as string ?? ""} onChange={f("notes")} /></div>
             {/* Partners */}
             <div>
               <div className="flex items-center justify-between mb-2">
@@ -1310,14 +1332,14 @@ export default function LicenseDetailPage() {
                 <option value="INVESTOR">المسئول والمدير</option><option value="GROUP_OWNER">صاحب المجموعة</option><option value="OTHER_KUWAITI">كويتي آخر</option>
               </select>
             </div>
-            {form.holderType === "OTHER_KUWAITI" && <div><label className="form-label">اسم الكويتي</label><input className="input-field w-full" value={form.holderNameAr as string ?? ""} onChange={f("holderNameAr")} /></div>}
+            {form.holderType === "OTHER_KUWAITI" && <div><label className="form-label">اسم الكويتي</label><input className="input-field w-full" name="holderNameAr" value={form.holderNameAr as string ?? ""} onChange={f("holderNameAr")} /></div>}
             <div className="grid grid-cols-2 gap-3">
-              <div><label className="form-label">من تاريخ</label><input type="date" className="input-field w-full" value={form.startDate as string ?? ""} onChange={f("startDate")} /></div>
-              <div><label className="form-label">إلى تاريخ</label><input type="date" className="input-field w-full" value={form.endDate as string ?? ""} onChange={f("endDate")} /></div>
+              <div><label className="form-label">من تاريخ</label><input type="date" className="input-field w-full" name="startDate" value={form.startDate as string ?? ""} onChange={f("startDate")} /></div>
+              <div><label className="form-label">إلى تاريخ</label><input type="date" className="input-field w-full" name="endDate" value={form.endDate as string ?? ""} onChange={f("endDate")} /></div>
             </div>
-            <div><label className="form-label">الإيجار الشهري (د.ك)</label><input type="number" step="0.001" className="input-field w-full" value={form.monthlyRent as string ?? ""} onChange={f("monthlyRent")} /></div>
+            <div><label className="form-label">الإيجار الشهري (د.ك)</label><input type="number" step="0.001" className="input-field w-full" name="monthlyRent" value={form.monthlyRent as string ?? ""} onChange={f("monthlyRent")} /></div>
             <FileUploadField value={form.fileUrl as string ?? ""} onChange={setFileUrl} licenseId={licenseId} label="ملف العقد" documentCategory="LEASE_CONTRACT" />
-            <div><label className="form-label">ملاحظات</label><textarea className="input-field w-full" rows={2} value={form.notes as string ?? ""} onChange={f("notes")} /></div>
+            <div><label className="form-label">ملاحظات</label><textarea className="input-field w-full" rows={2} name="notes" value={form.notes as string ?? ""} onChange={f("notes")} /></div>
             {saveError && <p className="text-sm text-red-600 bg-red-50 rounded-lg p-2">{saveError}</p>}
             <div className="flex justify-end gap-2 pt-1">
               <button onClick={() => setModal(null)} className="rounded-lg border px-4 py-2 text-sm hover:bg-muted">إلغاء</button>
@@ -1332,14 +1354,14 @@ export default function LicenseDetailPage() {
         <Modal title="اعتماد توقيع صاحب العمل" wide onClose={() => setModal(null)}>
           <div className="space-y-3">
             <div className="grid grid-cols-2 gap-3">
-              <div><label className="form-label">رقم الملف</label><input className="input-field w-full" value={form.fileNumber as string ?? ""} onChange={f("fileNumber")} /></div>
-              <div><label className="form-label">الاسم التجاري</label><input className="input-field w-full" value={form.tradeName as string ?? ""} onChange={f("tradeName")} /></div>
-              <div><label className="form-label">الرقم المدني للشركة</label><input className="input-field w-full" dir="ltr" value={form.companyCivilId as string ?? ""} onChange={f("companyCivilId")} /></div>
-              <div><label className="form-label">الرقم الموحد</label><input className="input-field w-full" dir="ltr" value={form.unifiedNumber as string ?? ""} onChange={f("unifiedNumber")} /></div>
-              <div><label className="form-label">المحافظة</label><input className="input-field w-full" value={form.governorate as string ?? ""} onChange={f("governorate")} /></div>
+              <div><label className="form-label">رقم الملف</label><input className="input-field w-full" name="fileNumber" value={form.fileNumber as string ?? ""} onChange={f("fileNumber")} /></div>
+              <div><label className="form-label">الاسم التجاري</label><input className="input-field w-full" name="tradeName" value={form.tradeName as string ?? ""} onChange={f("tradeName")} /></div>
+              <div><label className="form-label">الرقم المدني للشركة</label><input className="input-field w-full" dir="ltr" name="companyCivilId" value={form.companyCivilId as string ?? ""} onChange={f("companyCivilId")} /></div>
+              <div><label className="form-label">الرقم الموحد</label><input className="input-field w-full" dir="ltr" name="unifiedNumber" value={form.unifiedNumber as string ?? ""} onChange={f("unifiedNumber")} /></div>
+              <div><label className="form-label">المحافظة</label><input className="input-field w-full" name="governorate" value={form.governorate as string ?? ""} onChange={f("governorate")} /></div>
               <div></div>
-              <div><label className="form-label">تاريخ الإصدار</label><input type="date" className="input-field w-full" value={form.issueDate as string ?? ""} onChange={f("issueDate")} /></div>
-              <div><label className="form-label">تاريخ الانتهاء</label><input type="date" className="input-field w-full" value={form.expiryDate as string ?? ""} onChange={f("expiryDate")} /></div>
+              <div><label className="form-label">تاريخ الإصدار</label><input type="date" className="input-field w-full" name="issueDate" value={form.issueDate as string ?? ""} onChange={f("issueDate")} /></div>
+              <div><label className="form-label">تاريخ الانتهاء</label><input type="date" className="input-field w-full" name="expiryDate" value={form.expiryDate as string ?? ""} onChange={f("expiryDate")} /></div>
             </div>
             <FileUploadField value={form.fileUrl as string ?? ""} onChange={setFileUrl} licenseId={licenseId} label="ملف الشهادة" documentCategory="EMPLOYER_SIGNATURE_CERT" />
             {/* Signatories */}
@@ -1368,9 +1390,9 @@ export default function LicenseDetailPage() {
       {isMainLicense && modal === "partner_civil_id" && (
         <Modal title={editTarget ? "تعديل بطاقة شريك" : "إضافة بطاقة شريك"} onClose={() => setModal(null)}>
           <div className="space-y-3">
-            <div><label className="form-label">الشريك *</label><select className="input-field w-full" value={form.partnerNameAr as string ?? ""} onChange={f("partnerNameAr")}><option value="">— اختر الشريك —</option>{displayedPartners.map((partner) => <option key={partner.id} value={partner.nameAr}>{partner.nameAr}</option>)}</select></div>
-            <div><label className="form-label">الرقم المدني</label><input className="input-field w-full" dir="ltr" value={form.civilId as string ?? ""} onChange={f("civilId")} /></div>
-            <div><label className="form-label">تاريخ انتهاء البطاقة</label><input type="date" className="input-field w-full" value={form.expiryDate as string ?? ""} onChange={f("expiryDate")} /></div>
+            <div><label className="form-label">الشريك *</label><select className="input-field w-full" name="partnerNameAr" value={form.partnerNameAr as string ?? ""} onChange={f("partnerNameAr")}><option value="">— اختر الشريك —</option>{displayedPartners.map((partner) => <option key={partner.id} value={partner.nameAr}>{partner.nameAr}</option>)}</select></div>
+            <div><label className="form-label">الرقم المدني</label><input className="input-field w-full" dir="ltr" name="civilId" value={form.civilId as string ?? ""} onChange={f("civilId")} /></div>
+            <div><label className="form-label">تاريخ انتهاء البطاقة</label><input type="date" className="input-field w-full" name="expiryDate" value={form.expiryDate as string ?? ""} onChange={f("expiryDate")} /></div>
             <FileUploadField value={form.fileUrl as string ?? ""} onChange={setFileUrl} licenseId={licenseId} label="صورة البطاقة المدنية *" required={!editTarget} documentCategory="PARTNER_CIVIL_ID" />
             {saveError && <p className="text-sm text-red-600 bg-red-50 rounded-lg p-2">{saveError}</p>}
             <div className="flex justify-end gap-2 pt-1"><button onClick={() => setModal(null)} className="rounded-lg border px-4 py-2 text-sm hover:bg-muted">إلغاء</button><button onClick={savePartnerCivilId} disabled={saving} className="btn-primary rounded-lg px-4 py-2 text-sm font-medium disabled:opacity-50">{saving ? "جاري الحفظ..." : "حفظ"}</button></div>
@@ -1381,11 +1403,11 @@ export default function LicenseDetailPage() {
       {modal === "violation" && (
         <Modal title={editTarget ? "تعديل مخالفة ترخيص" : "إضافة مخالفة ترخيص"} onClose={() => setModal(null)}>
           <div className="space-y-3">
-            <div><label className="form-label">تاريخ المخالفة *</label><input type="date" className="input-field w-full" value={form.violationDate as string ?? ""} onChange={f("violationDate")} /></div>
-            <div><label className="form-label">اسم صاحب المخالفة *</label><input className="input-field w-full" value={form.violatorName as string ?? ""} onChange={f("violatorName")} /></div>
-            <div><label className="form-label">قيمة المخالفة (د.ك) *</label><input type="number" step="0.001" min="0" className="input-field w-full" value={form.amount as string ?? ""} onChange={f("amount")} /></div>
+            <div><label className="form-label">تاريخ المخالفة *</label><input type="date" className="input-field w-full" name="violationDate" value={form.violationDate as string ?? ""} onChange={f("violationDate")} /></div>
+            <div><label className="form-label">اسم صاحب المخالفة *</label><input className="input-field w-full" name="violatorName" value={form.violatorName as string ?? ""} onChange={f("violatorName")} /></div>
+            <div><label className="form-label">قيمة المخالفة (د.ك) *</label><input type="number" step="0.001" min="0" className="input-field w-full" name="amount" value={form.amount as string ?? ""} onChange={f("amount")} /></div>
             <FileUploadField value={form.fileUrl as string ?? ""} onChange={setFileUrl} licenseId={licenseId} label="صورة المخالفة *" required={!editTarget} documentCategory="LICENSE_VIOLATION" />
-            <div><label className="form-label">ملاحظات</label><textarea className="input-field w-full" rows={2} value={form.notes as string ?? ""} onChange={f("notes")} /></div>
+            <div><label className="form-label">ملاحظات</label><textarea className="input-field w-full" rows={2} name="notes" value={form.notes as string ?? ""} onChange={f("notes")} /></div>
             {saveError && <p className="text-sm text-red-600 bg-red-50 rounded-lg p-2">{saveError}</p>}
             <div className="flex justify-end gap-2 pt-1"><button onClick={() => setModal(null)} className="rounded-lg border px-4 py-2 text-sm hover:bg-muted">إلغاء</button><button onClick={saveViolation} disabled={saving} className="btn-primary rounded-lg px-4 py-2 text-sm font-medium disabled:opacity-50">{saving ? "جاري الحفظ..." : "حفظ"}</button></div>
           </div>
@@ -1396,10 +1418,10 @@ export default function LicenseDetailPage() {
       {modal === "rent_receipt" && (
         <Modal title={editTarget ? "تعديل إيصال إيجار" : "إضافة إيصال إيجار"} onClose={() => setModal(null)}>
           <div className="space-y-3">
-            <div><label className="form-label">تاريخ الإيصال</label><input type="date" className="input-field w-full" value={form.receiptDate as string ?? ""} onChange={f("receiptDate")} /></div>
-            <div><label className="form-label">المبلغ (د.ك)</label><input type="number" step="0.001" className="input-field w-full" value={form.amount as string ?? ""} onChange={f("amount")} /></div>
+            <div><label className="form-label">تاريخ الإيصال</label><input type="date" className="input-field w-full" name="receiptDate" value={form.receiptDate as string ?? ""} onChange={f("receiptDate")} /></div>
+            <div><label className="form-label">المبلغ (د.ك)</label><input type="number" step="0.001" className="input-field w-full" name="amount" value={form.amount as string ?? ""} onChange={f("amount")} /></div>
             <FileUploadField value={form.fileUrl as string ?? ""} onChange={setFileUrl} licenseId={licenseId} label="صورة الإيصال" required={!editTarget} documentCategory="RENT_RECEIPT" />
-            <div><label className="form-label">ملاحظات</label><textarea className="input-field w-full" rows={2} value={form.notes as string ?? ""} onChange={f("notes")} /></div>
+            <div><label className="form-label">ملاحظات</label><textarea className="input-field w-full" rows={2} name="notes" value={form.notes as string ?? ""} onChange={f("notes")} /></div>
             {saveError && <p className="text-sm text-red-600 bg-red-50 rounded-lg p-2">{saveError}</p>}
             <div className="flex justify-end gap-2 pt-1">
               <button onClick={() => setModal(null)} className="rounded-lg border px-4 py-2 text-sm hover:bg-muted">إلغاء</button>
@@ -1413,10 +1435,10 @@ export default function LicenseDetailPage() {
       {isMainLicense && modal === "import_license" && (
         <Modal title="ترخيص الاستيراد العام" onClose={() => setModal(null)}>
           <div className="space-y-3">
-            <div><label className="form-label">رقم الترخيص</label><input className="input-field w-full" dir="ltr" value={form.licenseNumber as string ?? ""} onChange={f("licenseNumber")} /></div>
+            <div><label className="form-label">رقم الترخيص</label><input className="input-field w-full" dir="ltr" name="licenseNumber" value={form.licenseNumber as string ?? ""} onChange={f("licenseNumber")} /></div>
             <div className="grid grid-cols-2 gap-3">
-              <div><label className="form-label">تاريخ البداية</label><input type="date" className="input-field w-full" value={form.startDate as string ?? ""} onChange={f("startDate")} /></div>
-              <div><label className="form-label">تاريخ الانتهاء</label><input type="date" className="input-field w-full" value={form.endDate as string ?? ""} onChange={f("endDate")} /></div>
+              <div><label className="form-label">تاريخ البداية</label><input type="date" className="input-field w-full" name="startDate" value={form.startDate as string ?? ""} onChange={f("startDate")} /></div>
+              <div><label className="form-label">تاريخ الانتهاء</label><input type="date" className="input-field w-full" name="endDate" value={form.endDate as string ?? ""} onChange={f("endDate")} /></div>
             </div>
             <FileUploadField value={form.fileUrl as string ?? ""} onChange={setFileUrl} licenseId={licenseId} label="ملف الترخيص" documentCategory="IMPORT_LICENSE" />
             {saveError && <p className="text-sm text-red-600 bg-red-50 rounded-lg p-2">{saveError}</p>}
@@ -1433,13 +1455,13 @@ export default function LicenseDetailPage() {
         <Modal title="ترخيص الإعلان" wide onClose={() => setModal(null)}>
           <div className="space-y-3">
             <div className="grid grid-cols-2 gap-3">
-              <div><label className="form-label">رقم ترخيص الإعلان</label><input className="input-field w-full" dir="ltr" value={form.adLicenseNumber as string ?? ""} onChange={f("adLicenseNumber")} /></div>
-              <div><label className="form-label">رقم الترخيص التجاري</label><input className="input-field w-full" dir="ltr" value={form.commercialLicenseNo as string ?? ""} onChange={f("commercialLicenseNo")} /></div>
-              <div><label className="form-label">تاريخ الإصدار</label><input type="date" className="input-field w-full" value={form.issueDate as string ?? ""} onChange={f("issueDate")} /></div>
-              <div><label className="form-label">تاريخ الانتهاء</label><input type="date" className="input-field w-full" value={form.expiryDate as string ?? ""} onChange={f("expiryDate")} /></div>
-              <div><label className="form-label">المنطقة</label><input className="input-field w-full" value={form.district as string ?? ""} onChange={f("district")} /></div>
-              <div><label className="form-label">الشارع</label><input className="input-field w-full" value={form.street as string ?? ""} onChange={f("street")} /></div>
-              <div><label className="form-label">القطعة</label><input className="input-field w-full" value={form.block as string ?? ""} onChange={f("block")} /></div>
+              <div><label className="form-label">رقم ترخيص الإعلان</label><input className="input-field w-full" dir="ltr" name="adLicenseNumber" value={form.adLicenseNumber as string ?? ""} onChange={f("adLicenseNumber")} /></div>
+              <div><label className="form-label">رقم الترخيص التجاري</label><input className="input-field w-full" dir="ltr" name="commercialLicenseNo" value={form.commercialLicenseNo as string ?? ""} onChange={f("commercialLicenseNo")} /></div>
+              <div><label className="form-label">تاريخ الإصدار</label><input type="date" className="input-field w-full" name="issueDate" value={form.issueDate as string ?? ""} onChange={f("issueDate")} /></div>
+              <div><label className="form-label">تاريخ الانتهاء</label><input type="date" className="input-field w-full" name="expiryDate" value={form.expiryDate as string ?? ""} onChange={f("expiryDate")} /></div>
+              <div><label className="form-label">المنطقة</label><input className="input-field w-full" name="district" value={form.district as string ?? ""} onChange={f("district")} /></div>
+              <div><label className="form-label">الشارع</label><input className="input-field w-full" name="street" value={form.street as string ?? ""} onChange={f("street")} /></div>
+              <div><label className="form-label">القطعة</label><input className="input-field w-full" name="block" value={form.block as string ?? ""} onChange={f("block")} /></div>
             </div>
             <FileUploadField value={form.fileUrl as string ?? ""} onChange={setFileUrl} licenseId={licenseId} label="ملف الترخيص" />
             {saveError && <p className="text-sm text-red-600 bg-red-50 rounded-lg p-2">{saveError}</p>}
@@ -1455,10 +1477,10 @@ export default function LicenseDetailPage() {
       {modal === "fire_safety" && (
         <Modal title="رخصة الإطفاء" onClose={() => setModal(null)}>
           <div className="space-y-3">
-            <div><label className="form-label">رقم الرخصة</label><input className="input-field w-full" dir="ltr" value={form.licenseNumber as string ?? ""} onChange={f("licenseNumber")} /></div>
+            <div><label className="form-label">رقم الرخصة</label><input className="input-field w-full" dir="ltr" name="licenseNumber" value={form.licenseNumber as string ?? ""} onChange={f("licenseNumber")} /></div>
             <div className="grid grid-cols-2 gap-3">
-              <div><label className="form-label">تاريخ الإصدار</label><input type="date" className="input-field w-full" value={form.issueDate as string ?? ""} onChange={f("issueDate")} /></div>
-              <div><label className="form-label">تاريخ الانتهاء</label><input type="date" className="input-field w-full" value={form.expiryDate as string ?? ""} onChange={f("expiryDate")} /></div>
+              <div><label className="form-label">تاريخ الإصدار</label><input type="date" className="input-field w-full" name="issueDate" value={form.issueDate as string ?? ""} onChange={f("issueDate")} /></div>
+              <div><label className="form-label">تاريخ الانتهاء</label><input type="date" className="input-field w-full" name="expiryDate" value={form.expiryDate as string ?? ""} onChange={f("expiryDate")} /></div>
             </div>
             <FileUploadField value={form.fileUrl as string ?? ""} onChange={setFileUrl} licenseId={licenseId} label="ملف الرخصة" documentCategory="FIRE_SAFETY_CERT" />
             {saveError && <p className="text-sm text-red-600 bg-red-50 rounded-lg p-2">{saveError}</p>}
@@ -1473,11 +1495,11 @@ export default function LicenseDetailPage() {
       {modal === "health_license" && (
         <Modal title="الترخيص الصحي" onClose={() => setModal(null)}>
           <div className="space-y-3">
-            <div><label className="form-label">رقم الترخيص</label><input className="input-field w-full" dir="ltr" value={form.licenseNumber as string ?? ""} onChange={f("licenseNumber")} /></div>
-            <div><label className="form-label">الجهة المانحة</label><input className="input-field w-full" value={form.issuingAuthority as string ?? ""} onChange={f("issuingAuthority")} /></div>
-            <div className="grid grid-cols-2 gap-3"><div><label className="form-label">تاريخ الإصدار</label><input type="date" className="input-field w-full" value={form.issueDate as string ?? ""} onChange={f("issueDate")} /></div><div><label className="form-label">تاريخ الانتهاء</label><input type="date" className="input-field w-full" value={form.expiryDate as string ?? ""} onChange={f("expiryDate")} /></div></div>
-            <div><label className="form-label">آخر فحص صحي</label><input type="date" className="input-field w-full" value={form.inspectionDate as string ?? ""} onChange={f("inspectionDate")} /></div>
-            <div><label className="form-label">ملاحظات</label><textarea className="input-field w-full" value={form.notes as string ?? ""} onChange={f("notes")} /></div>
+            <div><label className="form-label">رقم الترخيص</label><input className="input-field w-full" dir="ltr" name="licenseNumber" value={form.licenseNumber as string ?? ""} onChange={f("licenseNumber")} /></div>
+            <div><label className="form-label">الجهة المانحة</label><input className="input-field w-full" name="issuingAuthority" value={form.issuingAuthority as string ?? ""} onChange={f("issuingAuthority")} /></div>
+            <div className="grid grid-cols-2 gap-3"><div><label className="form-label">تاريخ الإصدار</label><input type="date" className="input-field w-full" name="issueDate" value={form.issueDate as string ?? ""} onChange={f("issueDate")} /></div><div><label className="form-label">تاريخ الانتهاء</label><input type="date" className="input-field w-full" name="expiryDate" value={form.expiryDate as string ?? ""} onChange={f("expiryDate")} /></div></div>
+            <div><label className="form-label">آخر فحص صحي</label><input type="date" className="input-field w-full" name="inspectionDate" value={form.inspectionDate as string ?? ""} onChange={f("inspectionDate")} /></div>
+            <div><label className="form-label">ملاحظات</label><textarea className="input-field w-full" name="notes" value={form.notes as string ?? ""} onChange={f("notes")} /></div>
             <FileUploadField value={form.fileUrl as string ?? ""} onChange={setFileUrl} licenseId={licenseId} label="ملف الترخيص الصحي" documentCategory="HEALTH_LICENSE" />
             {saveError && <p className="text-sm text-red-600 bg-red-50 rounded-lg p-2">{saveError}</p>}
             <div className="flex justify-end gap-2 pt-1"><button onClick={() => setModal(null)} className="rounded-lg border px-4 py-2 text-sm hover:bg-muted">إلغاء</button><button onClick={() => saveSection("health_license")} disabled={saving} className="btn-primary rounded-lg px-4 py-2 text-sm font-medium disabled:opacity-50">{saving ? "جاري الحفظ..." : "حفظ"}</button></div>
@@ -1490,8 +1512,8 @@ export default function LicenseDetailPage() {
         <Modal title={"\u0634\u0647\u0627\u062f\u0629 \u063a\u0631\u0641\u0629 \u0627\u0644\u062a\u062c\u0627\u0631\u0629"} onClose={() => setModal(null)}>
           <div className="space-y-3">
             <div className="grid grid-cols-2 gap-3">
-              <div><label className="form-label">{"\u062a\u0627\u0631\u064a\u062e \u0627\u0644\u0625\u0635\u062f\u0627\u0631"}</label><input type="date" className="input-field w-full" value={form.issueDate as string ?? ""} onChange={f("issueDate")} /></div>
-              <div><label className="form-label">{"\u062a\u0627\u0631\u064a\u062e \u0627\u0644\u0627\u0646\u062a\u0647\u0627\u0621"}</label><input type="date" className="input-field w-full" value={form.expiryDate as string ?? ""} onChange={f("expiryDate")} /></div>
+              <div><label className="form-label">{"\u062a\u0627\u0631\u064a\u062e \u0627\u0644\u0625\u0635\u062f\u0627\u0631"}</label><input type="date" className="input-field w-full" name="issueDate" value={form.issueDate as string ?? ""} onChange={f("issueDate")} /></div>
+              <div><label className="form-label">{"\u062a\u0627\u0631\u064a\u062e \u0627\u0644\u0627\u0646\u062a\u0647\u0627\u0621"}</label><input type="date" className="input-field w-full" name="expiryDate" value={form.expiryDate as string ?? ""} onChange={f("expiryDate")} /></div>
             </div>
             <FileUploadField value={form.fileUrl as string ?? ""} onChange={setFileUrl} licenseId={licenseId} label={"\u0645\u0644\u0641 \u0634\u0647\u0627\u062f\u0629 \u063a\u0631\u0641\u0629 \u0627\u0644\u062a\u062c\u0627\u0631\u0629"} documentCategory="CHAMBER_OF_COMMERCE_CERT" />
             {saveError && <p className="text-sm text-red-600 bg-red-50 rounded-lg p-2">{saveError}</p>}
@@ -1504,8 +1526,8 @@ export default function LicenseDetailPage() {
         <Modal title="اعتماد المرور" onClose={() => setModal(null)}>
           <div className="space-y-3">
             <div className="grid grid-cols-2 gap-3">
-              <div><label className="form-label">تاريخ الإصدار</label><input type="date" className="input-field w-full" value={form.issueDate as string ?? ""} onChange={f("issueDate")} /></div>
-              <div><label className="form-label">تاريخ الانتهاء</label><input type="date" className="input-field w-full" value={form.expiryDate as string ?? ""} onChange={f("expiryDate")} /></div>
+              <div><label className="form-label">تاريخ الإصدار</label><input type="date" className="input-field w-full" name="issueDate" value={form.issueDate as string ?? ""} onChange={f("issueDate")} /></div>
+              <div><label className="form-label">تاريخ الانتهاء</label><input type="date" className="input-field w-full" name="expiryDate" value={form.expiryDate as string ?? ""} onChange={f("expiryDate")} /></div>
             </div>
             <FileUploadField value={form.fileUrl as string ?? ""} onChange={setFileUrl} licenseId={licenseId} label="ملف الاعتماد" />
             {saveError && <p className="text-sm text-red-600 bg-red-50 rounded-lg p-2">{saveError}</p>}
@@ -1522,8 +1544,8 @@ export default function LicenseDetailPage() {
         <Modal title="اعتماد الجمارك" onClose={() => setModal(null)}>
           <div className="space-y-3">
             <div className="grid grid-cols-2 gap-3">
-              <div><label className="form-label">تاريخ الإصدار</label><input type="date" className="input-field w-full" value={form.issueDate as string ?? ""} onChange={f("issueDate")} /></div>
-              <div><label className="form-label">تاريخ الانتهاء</label><input type="date" className="input-field w-full" value={form.expiryDate as string ?? ""} onChange={f("expiryDate")} /></div>
+              <div><label className="form-label">تاريخ الإصدار</label><input type="date" className="input-field w-full" name="issueDate" value={form.issueDate as string ?? ""} onChange={f("issueDate")} /></div>
+              <div><label className="form-label">تاريخ الانتهاء</label><input type="date" className="input-field w-full" name="expiryDate" value={form.expiryDate as string ?? ""} onChange={f("expiryDate")} /></div>
             </div>
             <FileUploadField value={form.fileUrl as string ?? ""} onChange={setFileUrl} licenseId={licenseId} label="ملف الاعتماد" />
             {saveError && <p className="text-sm text-red-600 bg-red-50 rounded-lg p-2">{saveError}</p>}
@@ -1540,14 +1562,14 @@ export default function LicenseDetailPage() {
         <Modal title={modal === "vehicle_edit" ? "تعديل المركبة" : "إضافة مركبة"} onClose={() => setModal(null)}>
           <div className="space-y-3">
             <div className="grid grid-cols-2 gap-3">
-              <div><label className="form-label">نوع المركبة</label><input className="input-field w-full" placeholder="سيارة / شاحنة..." value={form.vehicleType as string ?? ""} onChange={f("vehicleType")} /></div>
-              <div><label className="form-label">رقم اللوحة *</label><input className="input-field w-full" dir="ltr" value={form.plateNumber as string ?? ""} onChange={f("plateNumber")} /></div>
-              <div><label className="form-label">الموديل</label><input className="input-field w-full" value={form.model as string ?? ""} onChange={f("model")} /></div>
-              <div><label className="form-label">سنة الصنع</label><input type="number" className="input-field w-full" value={form.year as string ?? ""} onChange={f("year")} /></div>
-              <div><label className="form-label">انتهاء التأمين</label><input type="date" className="input-field w-full" value={form.insuranceExpiry as string ?? ""} onChange={f("insuranceExpiry")} /></div>
-              <div><label className="form-label">انتهاء الرخصة</label><input type="date" className="input-field w-full" value={form.licenseExpiry as string ?? ""} onChange={f("licenseExpiry")} /></div>
+              <div><label className="form-label">نوع المركبة</label><input className="input-field w-full" placeholder="سيارة / شاحنة..." name="vehicleType" value={form.vehicleType as string ?? ""} onChange={f("vehicleType")} /></div>
+              <div><label className="form-label">رقم اللوحة *</label><input className="input-field w-full" dir="ltr" name="plateNumber" value={form.plateNumber as string ?? ""} onChange={f("plateNumber")} /></div>
+              <div><label className="form-label">الموديل</label><input className="input-field w-full" name="model" value={form.model as string ?? ""} onChange={f("model")} /></div>
+              <div><label className="form-label">سنة الصنع</label><input type="number" className="input-field w-full" name="year" value={form.year as string ?? ""} onChange={f("year")} /></div>
+              <div><label className="form-label">انتهاء التأمين</label><input type="date" className="input-field w-full" name="insuranceExpiry" value={form.insuranceExpiry as string ?? ""} onChange={f("insuranceExpiry")} /></div>
+              <div><label className="form-label">انتهاء الرخصة</label><input type="date" className="input-field w-full" name="licenseExpiry" value={form.licenseExpiry as string ?? ""} onChange={f("licenseExpiry")} /></div>
             </div>
-            <div><label className="form-label">ملاحظات</label><textarea className="input-field w-full" rows={2} value={form.notes as string ?? ""} onChange={f("notes")} /></div>
+            <div><label className="form-label">ملاحظات</label><textarea className="input-field w-full" rows={2} name="notes" value={form.notes as string ?? ""} onChange={f("notes")} /></div>
             {saveError && <p className="text-sm text-red-600 bg-red-50 rounded-lg p-2">{saveError}</p>}
             <div className="flex justify-end gap-2 pt-1">
               <button onClick={() => setModal(null)} className="rounded-lg border px-4 py-2 text-sm hover:bg-muted">إلغاء</button>
@@ -1561,14 +1583,14 @@ export default function LicenseDetailPage() {
       {modal === "manager_poa" && (
         <Modal title="وكالة المدير" onClose={() => setModal(null)}>
           <div className="space-y-3">
-            <div><label className="form-label">اسم الموكِّل</label><input className="input-field w-full" value={form.principalName as string ?? ""} onChange={f("principalName")} /></div>
-            <div><label className="form-label">اسم الموكَّل إليه</label><input className="input-field w-full" value={form.agentName as string ?? ""} onChange={f("agentName")} /></div>
+            <div><label className="form-label">اسم الموكِّل</label><input className="input-field w-full" name="principalName" value={form.principalName as string ?? ""} onChange={f("principalName")} /></div>
+            <div><label className="form-label">اسم الموكَّل إليه</label><input className="input-field w-full" name="agentName" value={form.agentName as string ?? ""} onChange={f("agentName")} /></div>
             <div className="grid grid-cols-2 gap-3">
-              <div><label className="form-label">تاريخ الإصدار</label><input type="date" className="input-field w-full" value={form.issueDate as string ?? ""} onChange={f("issueDate")} /></div>
-              <div><label className="form-label">تاريخ الانتهاء</label><input type="date" className="input-field w-full" value={form.expiryDate as string ?? ""} onChange={f("expiryDate")} /></div>
+              <div><label className="form-label">تاريخ الإصدار</label><input type="date" className="input-field w-full" name="issueDate" value={form.issueDate as string ?? ""} onChange={f("issueDate")} /></div>
+              <div><label className="form-label">تاريخ الانتهاء</label><input type="date" className="input-field w-full" name="expiryDate" value={form.expiryDate as string ?? ""} onChange={f("expiryDate")} /></div>
             </div>
             <FileUploadField value={form.fileUrl as string ?? ""} onChange={setFileUrl} licenseId={licenseId} label="ملف الوكالة" documentCategory="MANAGER_POA" />
-            <div><label className="form-label">ملاحظات</label><textarea className="input-field w-full" rows={2} value={form.notes as string ?? ""} onChange={f("notes")} /></div>
+            <div><label className="form-label">ملاحظات</label><textarea className="input-field w-full" rows={2} name="notes" value={form.notes as string ?? ""} onChange={f("notes")} /></div>
             {saveError && <p className="text-sm text-red-600 bg-red-50 rounded-lg p-2">{saveError}</p>}
             <div className="flex justify-end gap-2 pt-1">
               <button onClick={() => setModal(null)} className="rounded-lg border px-4 py-2 text-sm hover:bg-muted">إلغاء</button>
@@ -1583,9 +1605,9 @@ export default function LicenseDetailPage() {
         <Modal title="وثيقة تأمين إصابات العمل" onClose={() => setModal(null)}>
           <div className="space-y-3">
             <div className="grid grid-cols-2 gap-3">
-              <div><label className="form-label">السنة *</label><input type="number" className="input-field w-full" value={form.year as string ?? ""} onChange={f("year")} /></div>
+              <div><label className="form-label">السنة *</label><input type="number" className="input-field w-full" name="year" value={form.year as string ?? ""} onChange={f("year")} /></div>
               <div><label className="form-label">الربع *</label>
-                <select className="input-field w-full" value={form.quarter as string ?? ""} onChange={f("quarter")}>
+                <select className="input-field w-full" name="quarter" value={form.quarter as string ?? ""} onChange={f("quarter")}>
                   <option value="">— اختر الربع —</option>
                   <option value="1">الأول (يناير–مارس)</option>
                   <option value="2">الثاني (أبريل–يونيو)</option>
@@ -1593,10 +1615,10 @@ export default function LicenseDetailPage() {
                   <option value="4">الرابع (أكتوبر–ديسمبر)</option>
                 </select>
               </div>
-              <div><label className="form-label">رقم الوثيقة</label><input className="input-field w-full" dir="ltr" value={form.policyNumber as string ?? ""} onChange={f("policyNumber")} /></div>
-              <div><label className="form-label">رقم الشهادة</label><input className="input-field w-full" dir="ltr" value={form.certificateNo as string ?? ""} onChange={f("certificateNo")} /></div>
-              <div><label className="form-label">تاريخ البداية</label><input type="date" className="input-field w-full" value={form.startDate as string ?? ""} onChange={f("startDate")} /></div>
-              <div><label className="form-label">تاريخ الانتهاء</label><input type="date" className="input-field w-full" value={form.endDate as string ?? ""} onChange={f("endDate")} /></div>
+              <div><label className="form-label">رقم الوثيقة</label><input className="input-field w-full" dir="ltr" name="policyNumber" value={form.policyNumber as string ?? ""} onChange={f("policyNumber")} /></div>
+              <div><label className="form-label">رقم الشهادة</label><input className="input-field w-full" dir="ltr" name="certificateNo" value={form.certificateNo as string ?? ""} onChange={f("certificateNo")} /></div>
+              <div><label className="form-label">تاريخ البداية</label><input type="date" className="input-field w-full" name="startDate" value={form.startDate as string ?? ""} onChange={f("startDate")} /></div>
+              <div><label className="form-label">تاريخ الانتهاء</label><input type="date" className="input-field w-full" name="endDate" value={form.endDate as string ?? ""} onChange={f("endDate")} /></div>
             </div>
             <FileUploadField value={form.fileUrl as string ?? ""} onChange={setFileUrl} licenseId={licenseId} label="ملف الوثيقة" documentCategory="WORK_INJURY" onUploaded={(fileUrl) => { void saveWorkInjuryFile(fileUrl); }} />
             {saveError && <p className="text-sm text-red-600 bg-red-50 rounded-lg p-2">{saveError}</p>}
@@ -1616,15 +1638,15 @@ export default function LicenseDetailPage() {
             <div className="grid grid-cols-2 gap-3">
               <div className="col-span-2">
                 <label className="form-label">الاسم التجاري العربي *</label>
-                <input className="input-field w-full" value={form.commercialNameAr as string ?? ""} onChange={f("commercialNameAr")} />
+                <input className="input-field w-full" name="commercialNameAr" value={form.commercialNameAr as string ?? ""} onChange={f("commercialNameAr")} />
               </div>
               <div>
                 <label className="form-label">رقم الترخيص *</label>
-                <input className="input-field w-full" dir="ltr" value={form.licenseNumber as string ?? ""} onChange={f("licenseNumber")} />
+                <input className="input-field w-full" dir="ltr" name="licenseNumber" value={form.licenseNumber as string ?? ""} onChange={f("licenseNumber")} />
               </div>
               <div>
                 <label className="form-label">حالة الترخيص</label>
-                <select className="input-field w-full" value={form.status as string ?? "ACTIVE"} onChange={f("status")}>
+                <select className="input-field w-full" name="status" value={form.status as string ?? "ACTIVE"} onChange={f("status")}>
                   <option value="ACTIVE">فعال</option>
                   <option value="SUSPENDED">موقوف</option>
                   <option value="EXPIRED">منتهي</option>
@@ -1634,7 +1656,7 @@ export default function LicenseDetailPage() {
 {license.isMainLicense ? null : (
                 <div>
                   <label className="form-label">الترخيص الرئيسي</label>
-                  <select className="input-field w-full" value={form.mainLicenseId as string ?? ""} onChange={f("mainLicenseId")}>
+                  <select className="input-field w-full" name="mainLicenseId" value={form.mainLicenseId as string ?? ""} onChange={f("mainLicenseId")}>
                     <option value="">— اختر الترخيص الرئيسي —</option>
                     {mainLicenses.filter((item) => item.id !== license.id).map((item) => (
                       <option key={item.id} value={item.id}>{item.commercialNameAr} ({item.licenseNumber})</option>
@@ -1644,38 +1666,38 @@ export default function LicenseDetailPage() {
               )}
               <div>
                 <label className="form-label">المسئول والمدير</label>
-                <select className="input-field w-full" value={form.investorId as string ?? ""} onChange={f("investorId")}>
+                <select className="input-field w-full" name="investorId" value={form.investorId as string ?? ""} onChange={f("investorId")}>
                   <option value="">— بدون مسئول —</option>
                   {investors.map((i) => <option key={i.id} value={i.id}>{i.nameAr}</option>)}
                 </select>
               </div>
               <div>
                 <label className="form-label">تاريخ الإصدار</label>
-                <input type="date" className="input-field w-full" value={form.issueDate as string ?? ""} onChange={f("issueDate")} />
+                <input type="date" className="input-field w-full" name="issueDate" value={form.issueDate as string ?? ""} onChange={f("issueDate")} />
               </div>
               <div>
                 <label className="form-label">تاريخ الانتهاء</label>
-                <input type="date" className="input-field w-full" value={form.licenseExpiryDate as string ?? ""} onChange={f("licenseExpiryDate")} />
+                <input type="date" className="input-field w-full" name="licenseExpiryDate" value={form.licenseExpiryDate as string ?? ""} onChange={f("licenseExpiryDate")} />
               </div>
               <div>
                 <label className="form-label">السجل التجاري</label>
-                <input className="input-field w-full" dir="ltr" value={form.commercialRegNo as string ?? ""} onChange={f("commercialRegNo")} />
+                <input className="input-field w-full" dir="ltr" name="commercialRegNo" value={form.commercialRegNo as string ?? ""} onChange={f("commercialRegNo")} />
               </div>
               <div>
                 <label className="form-label">الرقم الموحد</label>
-                <input className="input-field w-full" dir="ltr" value={form.unifiedEntityNumber as string ?? ""} onChange={f("unifiedEntityNumber")} />
+                <input className="input-field w-full" dir="ltr" name="unifiedEntityNumber" value={form.unifiedEntityNumber as string ?? ""} onChange={f("unifiedEntityNumber")} />
               </div>
               <div>
                 <label className="form-label">رقم الجهة المدني</label>
-                <input className="input-field w-full" dir="ltr" value={form.civilEntityNumber as string ?? ""} onChange={f("civilEntityNumber")} />
+                <input className="input-field w-full" dir="ltr" name="civilEntityNumber" value={form.civilEntityNumber as string ?? ""} onChange={f("civilEntityNumber")} />
               </div>
               <div>
                 <label className="form-label">رقم الملف</label>
-                <input className="input-field w-full" dir="ltr" value={form.fileNumber as string ?? ""} onChange={f("fileNumber")} />
+                <input className="input-field w-full" dir="ltr" name="fileNumber" value={form.fileNumber as string ?? ""} onChange={f("fileNumber")} />
               </div>
               <div>
                 <label className="form-label">الشكل القانوني</label>
-                <select className="input-field w-full" value={form.legalEntity as string ?? ""} onChange={f("legalEntity")}>
+                <select className="input-field w-full" name="legalEntity" value={form.legalEntity as string ?? ""} onChange={f("legalEntity")}>
                   <option value="">— اختر —</option>
                   <option value="LLC">ذات مسؤولية محدودة</option>
                   <option value="PARTNERSHIP">شراكة</option>
@@ -1685,23 +1707,23 @@ export default function LicenseDetailPage() {
               </div>
               <div>
                 <label className="form-label">رأس المال (د.ك)</label>
-                <input type="number" className="input-field w-full" dir="ltr" value={form.capital as string ?? ""} onChange={f("capital")} />
+                <input type="number" className="input-field w-full" dir="ltr" name="capital" value={form.capital as string ?? ""} onChange={f("capital")} />
               </div>
               <div>
                 <label className="form-label">اسم المدير</label>
-                <input className="input-field w-full" value={form.managerName as string ?? ""} onChange={f("managerName")} />
+                <input className="input-field w-full" name="managerName" value={form.managerName as string ?? ""} onChange={f("managerName")} />
               </div>
               <div>
                 <label className="form-label">هاتف المدير</label>
-                <input className="input-field w-full" dir="ltr" value={form.managerPhone as string ?? ""} onChange={f("managerPhone")} />
+                <input className="input-field w-full" dir="ltr" name="managerPhone" value={form.managerPhone as string ?? ""} onChange={f("managerPhone")} />
               </div>
               <div>
                 <label className="form-label">الرقم المدني للمفوض بالتوقيع</label>
-                <input className="input-field w-full" dir="ltr" value={form.managerCivilId as string ?? ""} onChange={f("managerCivilId")} />
+                <input className="input-field w-full" dir="ltr" name="managerCivilId" value={form.managerCivilId as string ?? ""} onChange={f("managerCivilId")} />
               </div>
               <div>
                 <label className="form-label">الايميل</label>
-                <input type="email" className="input-field w-full" dir="ltr" value={form.email as string ?? ""} onChange={f("email")} />
+                <input type="email" className="input-field w-full" dir="ltr" name="email" value={form.email as string ?? ""} onChange={f("email")} />
               </div>
             </div>
 
@@ -1711,31 +1733,31 @@ export default function LicenseDetailPage() {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="form-label">الرقم الآلي للعنوان</label>
-                  <input className="input-field w-full" dir="ltr" value={form.automaticNumber as string ?? ""} onChange={f("automaticNumber")} />
+                  <input className="input-field w-full" dir="ltr" name="automaticNumber" value={form.automaticNumber as string ?? ""} onChange={f("automaticNumber")} />
                 </div>
                 <div>
                   <label className="form-label">المحافظة</label>
-                  <input className="input-field w-full" value={form.governorate as string ?? ""} onChange={f("governorate")} />
+                  <input className="input-field w-full" name="governorate" value={form.governorate as string ?? ""} onChange={f("governorate")} />
                 </div>
                 <div>
                   <label className="form-label">المنطقة</label>
-                  <input className="input-field w-full" value={form.area as string ?? ""} onChange={f("area")} />
+                  <input className="input-field w-full" name="area" value={form.area as string ?? ""} onChange={f("area")} />
                 </div>
                 <div>
                   <label className="form-label">القطعة</label>
-                  <input className="input-field w-full" value={form.block as string ?? ""} onChange={f("block")} />
+                  <input className="input-field w-full" name="block" value={form.block as string ?? ""} onChange={f("block")} />
                 </div>
                 <div>
                   <label className="form-label">الشارع</label>
-                  <input className="input-field w-full" value={form.street as string ?? ""} onChange={f("street")} />
+                  <input className="input-field w-full" name="street" value={form.street as string ?? ""} onChange={f("street")} />
                 </div>
                 <div>
                   <label className="form-label">القسيمة</label>
-                  <input className="input-field w-full" value={form.plot as string ?? ""} onChange={f("plot")} />
+                  <input className="input-field w-full" name="plot" value={form.plot as string ?? ""} onChange={f("plot")} />
                 </div>
                 <div>
                   <label className="form-label">الوحدة</label>
-                  <input className="input-field w-full" value={form.unitNumber as string ?? ""} onChange={f("unitNumber")} />
+                  <input className="input-field w-full" name="unitNumber" value={form.unitNumber as string ?? ""} onChange={f("unitNumber")} />
                 </div>
               </div>
             </div>
@@ -1750,7 +1772,7 @@ export default function LicenseDetailPage() {
             />
             <div>
               <label className="form-label">ملاحظات</label>
-              <textarea className="input-field w-full resize-none" rows={2} value={form.notes as string ?? ""} onChange={f("notes")} />
+              <textarea className="input-field w-full resize-none" rows={2} name="notes" value={form.notes as string ?? ""} onChange={f("notes")} />
             </div>
             {saveError && <p className="text-sm text-red-600 bg-red-50 rounded-lg p-2">{saveError}</p>}
             <div className="flex justify-end gap-2 pt-1">
@@ -1764,10 +1786,10 @@ export default function LicenseDetailPage() {
       {modal === "annual_balance" && (
         <Modal title={editTarget ? "تعديل الميزانية السنوية" : "إضافة ميزانية سنوية"} onClose={() => setModal(null)}>
           <div className="space-y-3">
-            <div><label className="form-label">السنة</label><input type="number" className="input-field w-full" value={form.year as string ?? ""} onChange={f("year")} /></div>
-            <div><label className="form-label">اسم المحاسب القانوني</label><input className="input-field w-full" value={form.accountant as string ?? ""} onChange={f("accountant")} /></div>
+            <div><label className="form-label">السنة</label><input type="number" className="input-field w-full" name="year" value={form.year as string ?? ""} onChange={f("year")} /></div>
+            <div><label className="form-label">اسم المحاسب القانوني</label><input className="input-field w-full" name="accountant" value={form.accountant as string ?? ""} onChange={f("accountant")} /></div>
             <FileUploadField value={form.fileUrl as string ?? ""} onChange={setFileUrl} licenseId={licenseId} label="ملف الميزانية" required={!editTarget} documentCategory="ANNUAL_BALANCE" />
-            <div><label className="form-label">ملاحظات</label><textarea className="input-field w-full" rows={2} value={form.notes as string ?? ""} onChange={f("notes")} /></div>
+            <div><label className="form-label">ملاحظات</label><textarea className="input-field w-full" rows={2} name="notes" value={form.notes as string ?? ""} onChange={f("notes")} /></div>
             {saveError && <p className="text-sm text-red-600 bg-red-50 rounded-lg p-2">{saveError}</p>}
             <div className="flex justify-end gap-2 pt-1">
               <button onClick={() => setModal(null)} className="rounded-lg border px-4 py-2 text-sm hover:bg-muted">إلغاء</button>
@@ -1778,6 +1800,7 @@ export default function LicenseDetailPage() {
       )}
 
     </div>
+    </AutoSectionContext.Provider>
   );
 }
 

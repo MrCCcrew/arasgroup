@@ -97,6 +97,7 @@ const EMPTY_EDIT = {
   municipalityCardExpiryDate: "",
   advertisingCardNumber: "",
   advertisingCardExpiryDate: "",
+  foodLicenseExpiryDate: "",
   licenseId: "",
   notes: "",
 };
@@ -159,6 +160,7 @@ export function VehiclesClient({ initialVehicles, branches, licenses, adminEmplo
       municipalityCardExpiryDate: eff(v.municipalityCardExpiryDate),
       advertisingCardNumber: v.advertisingCardNumber ?? "",
       advertisingCardExpiryDate: eff(v.advertisingCardExpiryDate),
+      foodLicenseExpiryDate: eff(v.foodLicenseExpiryDate),
       licenseId: v.licenseId ?? "",
       notes: v.notes ?? "",
     });
@@ -208,6 +210,7 @@ export function VehiclesClient({ initialVehicles, branches, licenses, adminEmplo
           municipalityCardExpiryDate: editForm.municipalityCardExpiryDate || null,
           advertisingCardNumber: editForm.advertisingCardNumber || null,
           advertisingCardExpiryDate: editForm.advertisingCardExpiryDate || null,
+          foodLicenseExpiryDate: editForm.foodLicenseExpiryDate || null,
           licenseId: editForm.licenseId || null,
           assignedEmployeeId: editForm.assignedEmployeeId || null,
           notes: editForm.notes || null,
@@ -433,19 +436,23 @@ export function VehiclesClient({ initialVehicles, branches, licenses, adminEmplo
               </div>
               <div>
                 <label className="form-label">انتهاء التأمين</label>
-                <input type="date" className="input-field w-full" value={editForm.insuranceExpiry} onChange={ef("insuranceExpiry")} />
+                <input type="date" name="insuranceExpiry" className="input-field w-full" value={editForm.insuranceExpiry} onChange={ef("insuranceExpiry")} />
               </div>
               <div>
                 <label className="form-label">انتهاء التسجيل</label>
-                <input type="date" className="input-field w-full" value={editForm.registrationExpiry} onChange={ef("registrationExpiry")} />
+                <input type="date" name="registrationExpiry" className="input-field w-full" value={editForm.registrationExpiry} onChange={ef("registrationExpiry")} />
               </div>
               <div>
                 <label className="form-label">انتهاء بطاقة البلدية</label>
-                <input type="date" className="input-field w-full" value={editForm.municipalityCardExpiryDate} onChange={ef("municipalityCardExpiryDate")} />
+                <input type="date" name="municipalityCardExpiryDate" className="input-field w-full" value={editForm.municipalityCardExpiryDate} onChange={ef("municipalityCardExpiryDate")} />
               </div>
               <div>
                 <label className="form-label">انتهاء بطاقة الإعلان</label>
-                <input type="date" className="input-field w-full" value={editForm.advertisingCardExpiryDate} onChange={ef("advertisingCardExpiryDate")} />
+                <input type="date" name="advertisingCardExpiryDate" className="input-field w-full" value={editForm.advertisingCardExpiryDate} onChange={ef("advertisingCardExpiryDate")} />
+              </div>
+              <div>
+                <label className="form-label">انتهاء الترخيص الصحي للمركبة</label>
+                <input type="date" name="foodLicenseExpiryDate" className="input-field w-full" value={editForm.foodLicenseExpiryDate} onChange={ef("foodLicenseExpiryDate")} />
               </div>
             </div>
             {/* License association */}

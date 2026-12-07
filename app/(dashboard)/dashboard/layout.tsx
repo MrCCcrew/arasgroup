@@ -2,7 +2,9 @@ import { getSession } from "@/lib/auth/session";
 import { prisma } from "@/lib/db";
 import { RETAIL_ACTIVITY_TYPES } from "@/lib/retail/activity";
 import { redirect } from "next/navigation";
+import { Suspense } from "react";
 import { SidebarMount } from "@/components/layout/sidebar-mount";
+import { FocusFromUrl } from "@/components/layout/focus-from-url";
 import { SidebarProvider } from "@/components/layout/sidebar-context";
 
 export default async function DashboardRootLayout({ children }: { children: React.ReactNode }) {
@@ -31,6 +33,9 @@ export default async function DashboardRootLayout({ children }: { children: Reac
         <SidebarMount session={session} userName={session.nameAr ?? session.email} companies={navCompanies} />
         <main className="dashboard-main min-h-screen">
           {children}
+          <Suspense fallback={null}>
+            <FocusFromUrl />
+          </Suspense>
         </main>
       </div>
     </SidebarProvider>

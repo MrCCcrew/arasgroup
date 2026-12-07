@@ -102,6 +102,28 @@ const LICENSE_TYPES: Array<TypeDef<LicenseAlertRow>> = [
   { key: "importLicenseExpiryDate", ar: "انتهاء رخصة الاستيراد", en: "Import license expiry" },
 ];
 
+// رابط "تحديث البيانات" يفتح القسم المطلوب ويحط المؤشر على التاريخ نفسه
+const LICENSE_FOCUS: Record<keyof LicenseAlertRow & string, { section: string; field: string } | undefined> = {
+  id: undefined,
+  commercialNameAr: undefined,
+  licenseNumber: undefined,
+  licenseExpiryDate: { section: "commercial_license", field: "licenseExpiryDate" },
+  fireLicenseExpiryDate: { section: "fire_safety", field: "expiryDate" },
+  healthLicenseExpiryDate: { section: "health_license", field: "expiryDate" },
+  chamberOfCommerceExpiryDate: { section: "chamber_commerce", field: "expiryDate" },
+  advertisingLicenseExpiryDate: { section: "advertising", field: "expiryDate" },
+  trafficCertExpiryDate: { section: "traffic_cert", field: "expiryDate" },
+  customsCertExpiryDate: { section: "customs_cert", field: "expiryDate" },
+  importLicenseExpiryDate: { section: "import_license", field: "endDate" },
+};
+
+export function licenseFocusQuery(key: string) {
+  const target = LICENSE_FOCUS[key as keyof typeof LICENSE_FOCUS];
+  return target ? `?section=${target.section}&focus=${target.field}` : "";
+}
+
+export const WORK_INJURY_FOCUS_QUERY = "?section=work_injury&focus=endDate";
+
 function daysLeft(date: Date, now: Date) {
   return Math.ceil((date.getTime() - now.getTime()) / 864e5);
 }
@@ -287,7 +309,7 @@ export async function getExpiryAlertsData(session: SessionUser, companyId: strin
             expiryDate,
             now,
             canUpdateEmployees
-              ? `/dashboard/companies/${companyId}/hr/employees/${employee.id}/edit`
+              ? `/dashboard/companies/${companyId}/hr/employees/${employee.id}/edit?focus=${String(key)}`
               : `/dashboard/companies/${companyId}/hr/employees/${employee.id}`,
             {
               licenseName,
@@ -328,7 +350,7 @@ export async function getExpiryAlertsData(session: SessionUser, companyId: strin
             expiryDate,
             now,
             canUpdateVehicles
-              ? `/dashboard/companies/${companyId}/vehicles?edit=${vehicle.id}`
+              ? `/dashboard/companies/${companyId}/vehicles?edit=${vehicle.id}&focus=${key === "insuranceExpiryDate" ? "insuranceExpiry" : String(key)}`
               : `/dashboard/companies/${companyId}/vehicles/${vehicle.id}`,
           ),
         ];
@@ -351,7 +373,7 @@ export async function getExpiryAlertsData(session: SessionUser, companyId: strin
             en ? enLabel : ar,
             expiryDate,
             now,
-            `/dashboard/companies/${companyId}/licenses/${license.id}`,
+            `/dashboard/companies/${companyId}/licenses/${license.id}${licenseFocusQuery(String(key))}`,
           ),
         ];
       }),
@@ -369,7 +391,7 @@ export async function getExpiryAlertsData(session: SessionUser, companyId: strin
         en ? `Work injury insurance — ${insurance.year} Q${insurance.quarter}` : `\u062a\u0623\u0645\u064a\u0646 \u0625\u0635\u0627\u0628\u0627\u062a \u0627\u0644\u0639\u0645\u0644 — ${insurance.year} Q${insurance.quarter}`,
         ensureDate(insurance.endDate),
         now,
-        `/dashboard/companies/${companyId}/licenses/${insurance.license.id}`,
+        `/dashboard/companies/${companyId}/licenses/${insurance.license.id}${WORK_INJURY_FOCUS_QUERY}`,
       )];
     }),
   );

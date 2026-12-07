@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
 import { workInjuryQuarterExpiryDate } from "@/lib/licenses/work-injury";
 import { ExpiryAlertsPanelClient } from "./ExpiryAlertsPanelClient";
+import { licenseFocusQuery, WORK_INJURY_FOCUS_QUERY } from "./companies/[companyId]/hr/expiry-alerts/data";
 
 interface Props {
   companyIds: string[];
@@ -135,14 +136,14 @@ export async function getExpiryAlerts(companyIds: string[]): Promise<{ alerts: A
 
   for (const lic of licenses) {
     const rows = [
-      { date: lic.licenseExpiryDate, label: "رخصة تجارية" },
-      { date: lic.fireLicenseExpiryDate, label: "رخصة إطفاء" },
-      { date: lic.healthLicenseExpiryDate, label: "ترخيص صحي" },
-      { date: lic.chamberOfCommerceExpiryDate, label: "شهادة غرفة التجارة" },
-      { date: lic.advertisingLicenseExpiryDate, label: "رخصة إعلانات" },
-      { date: lic.trafficCertExpiryDate, label: "\u0627\u0639\u062a\u0645\u0627\u062f \u0627\u0644\u0645\u0631\u0648\u0631" },
-      { date: lic.customsCertExpiryDate, label: "\u0627\u0639\u062a\u0645\u0627\u062f \u0627\u0644\u062c\u0645\u0627\u0631\u0643" },
-      { date: lic.importLicenseExpiryDate, label: "\u062a\u0631\u062e\u064a\u0635 \u0627\u0644\u0627\u0633\u062a\u064a\u0631\u0627\u062f" },
+      { date: lic.licenseExpiryDate, label: "رخصة تجارية", field: "licenseExpiryDate" },
+      { date: lic.fireLicenseExpiryDate, label: "رخصة إطفاء", field: "fireLicenseExpiryDate" },
+      { date: lic.healthLicenseExpiryDate, label: "ترخيص صحي", field: "healthLicenseExpiryDate" },
+      { date: lic.chamberOfCommerceExpiryDate, label: "شهادة غرفة التجارة", field: "chamberOfCommerceExpiryDate" },
+      { date: lic.advertisingLicenseExpiryDate, label: "رخصة إعلانات", field: "advertisingLicenseExpiryDate" },
+      { date: lic.trafficCertExpiryDate, label: "\u0627\u0639\u062a\u0645\u0627\u062f \u0627\u0644\u0645\u0631\u0648\u0631" , field: "trafficCertExpiryDate" },
+      { date: lic.customsCertExpiryDate, label: "\u0627\u0639\u062a\u0645\u0627\u062f \u0627\u0644\u062c\u0645\u0627\u0631\u0643" , field: "customsCertExpiryDate" },
+      { date: lic.importLicenseExpiryDate, label: "\u062a\u0631\u062e\u064a\u0635 \u0627\u0644\u0627\u0633\u062a\u064a\u0631\u0627\u062f" , field: "importLicenseExpiryDate" },
     ];
 
     for (const row of rows) {
@@ -154,7 +155,7 @@ export async function getExpiryAlerts(companyIds: string[]): Promise<{ alerts: A
           daysLeft: daysUntil(row.date),
           companyId: lic.companyId,
           companyName: lic.company.nameAr,
-          href: `/dashboard/companies/${lic.companyId}/licenses/${lic.id}`,
+          href: `/dashboard/companies/${lic.companyId}/licenses/${lic.id}${licenseFocusQuery(row.field)}`,
           category: "license",
           linkedLicense: lic.licenseNumber,
           responsibleName: lic.managerName ?? lic.ownerOrInvestorNameAr,
@@ -181,7 +182,7 @@ export async function getExpiryAlerts(companyIds: string[]): Promise<{ alerts: A
         daysLeft: daysUntil(quarterExpiry),
       companyId: lic.companyId,
       companyName: lic.company.nameAr,
-      href: `/dashboard/companies/${lic.companyId}/licenses/${lic.id}`,
+      href: `/dashboard/companies/${lic.companyId}/licenses/${lic.id}${WORK_INJURY_FOCUS_QUERY}`,
       category: "license",
       linkedLicense: lic.licenseNumber,
       responsibleName: lic.managerName ?? lic.ownerOrInvestorNameAr,
@@ -193,7 +194,7 @@ export async function getExpiryAlerts(companyIds: string[]): Promise<{ alerts: A
         entityLabel: lic.commercialNameAr,
         expiryLabel: `\u0634\u0647\u0627\u062f\u0629 \u062a\u0623\u0645\u064a\u0646 \u0625\u0635\u0627\u0628\u0627\u062a \u0627\u0644\u0639\u0645\u0644`,
         daysLeft: daysUntil(insurance.endDate), companyId: lic.companyId, companyName: lic.company.nameAr,
-        href: `/dashboard/companies/${lic.companyId}/licenses/${lic.id}`, category: "license",
+        href: `/dashboard/companies/${lic.companyId}/licenses/${lic.id}${WORK_INJURY_FOCUS_QUERY}`, category: "license",
         linkedLicense: lic.licenseNumber, responsibleName: lic.managerName ?? lic.ownerOrInvestorNameAr,
       });
     }
@@ -201,10 +202,10 @@ export async function getExpiryAlerts(companyIds: string[]): Promise<{ alerts: A
 
   for (const emp of employees) {
     const rows = [
-      { date: emp.residencyExpiry, label: "إقامة" },
-      { date: emp.passportExpiryDate, label: "جواز سفر" },
-      { date: emp.licenseExpiry, label: "رخصة قيادة" },
-      { date: emp.healthCardExpiryDate, label: "بطاقة صحية" },
+      { date: emp.residencyExpiry, label: "إقامة", field: "residencyExpiry" },
+      { date: emp.passportExpiryDate, label: "جواز سفر", field: "passportExpiryDate" },
+      { date: emp.licenseExpiry, label: "رخصة قيادة", field: "licenseExpiry" },
+      { date: emp.healthCardExpiryDate, label: "بطاقة صحية", field: "healthCardExpiryDate" },
     ];
 
     for (const row of rows) {
@@ -216,7 +217,7 @@ export async function getExpiryAlerts(companyIds: string[]): Promise<{ alerts: A
           daysLeft: daysUntil(row.date),
           companyId: emp.companyId,
           companyName: emp.company.nameAr,
-          href: `/dashboard/companies/${emp.companyId}/hr/employees/${emp.id}`,
+          href: `/dashboard/companies/${emp.companyId}/hr/employees/${emp.id}/edit?focus=${row.field}`,
           category: "employee",
           linkedLicense: formatLicenseSummary(emp.license?.commercialNameAr, emp.license?.licenseNumber),
           responsibleName: emp.license?.managerName ?? null,
@@ -228,9 +229,9 @@ export async function getExpiryAlerts(companyIds: string[]): Promise<{ alerts: A
   for (const veh of vehicles) {
     const insuranceDate = veh.insuranceExpiryDate ?? veh.insuranceExpiry;
     const rows = [
-      { date: veh.registrationExpiry, label: "تسجيل مركبة" },
-      { date: insuranceDate, label: "تأمين مركبة" },
-      { date: veh.municipalityCardExpiryDate, label: "بطاقة بلدية" },
+      { date: veh.registrationExpiry, label: "تسجيل مركبة", field: "registrationExpiry" },
+      { date: insuranceDate, label: "تأمين مركبة", field: "insuranceExpiry" },
+      { date: veh.municipalityCardExpiryDate, label: "بطاقة بلدية", field: "municipalityCardExpiryDate" },
     ];
 
     for (const row of rows) {
@@ -242,7 +243,7 @@ export async function getExpiryAlerts(companyIds: string[]): Promise<{ alerts: A
           daysLeft: daysUntil(row.date),
           companyId: veh.companyId,
           companyName: veh.company.nameAr,
-          href: `/dashboard/companies/${veh.companyId}/vehicles`,
+          href: `/dashboard/companies/${veh.companyId}/vehicles?edit=${veh.id}&focus=${row.field}`,
           category: "vehicle",
           linkedLicense: formatLicenseSummary(veh.license?.commercialNameAr, veh.license?.licenseNumber),
           responsibleName: veh.assignedEmployee?.nameAr ?? null,
