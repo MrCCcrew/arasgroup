@@ -73,7 +73,7 @@ export function companyChartTemplate(type: CompanyType): AccountTemplate[] {
     (!washOnly.has(account.code) || type === "CAR_WASH") &&
     (!investorOnly.has(account.code) || type === "DELIVERY")
   );
-  const retailTypes: CompanyType[] = ["TRADING", "GENERAL_TRADING", "GROCERY", "CLOTHING_RETAIL", "FABRIC_RETAIL", "TAILORING_FABRIC_RETAIL", "TOBACCO_SHISHA", "MOBILE_REPAIR_ACCESSORIES"];
+  const retailTypes: CompanyType[] = ["TRADING", "GENERAL_TRADING", "GROCERY", "CLOTHING_RETAIL", "FABRIC_RETAIL", "TAILORING_FABRIC_RETAIL", "TOBACCO_SHISHA", "MOBILE_REPAIR_ACCESSORIES", "BARBER_SALON"];
   if (retailTypes.includes(type)) {
     accounts.push(
       { code: "1060", nameAr: "مخزون البضاعة", type: "ASSET", normalBalance: "DEBIT", level: 3, parentCode: "10", subtype: "current_asset" },
@@ -141,6 +141,13 @@ export function companyChartTemplate(type: CompanyType): AccountTemplate[] {
       { code: "5107", nameAr: "\u062a\u0643\u0644\u0641\u0629 \u0645\u0628\u064a\u0639\u0627\u062a \u0627\u0644\u0647\u0648\u0627\u062a\u0641 \u0648\u0627\u0644\u0625\u0643\u0633\u0633\u0648\u0627\u0631", type: "EXPENSE", normalBalance: "DEBIT", level: 2, parentCode: "5", subtype: "operating_expense" },
     );
   }
+  if (type === "BARBER_SALON") {
+    accounts.push(
+      { code: "1068", nameAr: "مخزون مستلزمات الصالون", type: "ASSET", normalBalance: "DEBIT", level: 3, parentCode: "10", subtype: "current_asset" },
+      { code: "4058", nameAr: "إيرادات خدمات الحلاقة والصالون", type: "REVENUE", normalBalance: "CREDIT", level: 2, parentCode: "4", subtype: "operating_revenue" },
+      { code: "5109", nameAr: "مستلزمات صالون مستهلكة", type: "EXPENSE", normalBalance: "DEBIT", level: 2, parentCode: "5", subtype: "operating_expense" },
+    );
+  }
   if (type === "CONTRACTING") {
     accounts.push(
       { code: "1200", nameAr: "عملاء المقاولات", type: "ASSET", normalBalance: "DEBIT", level: 3, parentCode: "10", subtype: "current_asset" },
@@ -167,7 +174,7 @@ export function companyChartTemplate(type: CompanyType): AccountTemplate[] {
 export async function initializeCompanyChart(tx: Prisma.TransactionClient, companyId: string, type: CompanyType) {
   await tx.$queryRaw`SELECT id FROM companies WHERE id = ${companyId} FOR UPDATE`;
   const existing = await tx.chartOfAccount.findMany({ where: { companyId }, select: { id: true, code: true, type: true, isHeader: true } });
-  const chartExtendingTypes: CompanyType[] = ["CONTRACTING", "GROCERY", "CLOTHING_RETAIL", "TAILORING", "FABRIC_RETAIL", "TAILORING_FABRIC_RETAIL", "TOBACCO_SHISHA", "MOBILE_REPAIR_ACCESSORIES"];
+  const chartExtendingTypes: CompanyType[] = ["CONTRACTING", "GROCERY", "CLOTHING_RETAIL", "TAILORING", "FABRIC_RETAIL", "TAILORING_FABRIC_RETAIL", "TOBACCO_SHISHA", "MOBILE_REPAIR_ACCESSORIES", "BARBER_SALON"];
   if (existing.length && !chartExtendingTypes.includes(type)) return 0;
   const existingByCode = new Map(existing.map(a => [a.code, a]));
   const codes = new Map<string, string>();

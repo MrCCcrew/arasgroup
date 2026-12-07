@@ -74,7 +74,7 @@ export async function PATCH(request: NextRequest, { params }: Props) {
       },
       include: { group: true },
       });
-      if (["CONTRACTING", "GROCERY", "CLOTHING_RETAIL", "TAILORING", "FABRIC_RETAIL", "TAILORING_FABRIC_RETAIL", "TOBACCO_SHISHA", "MOBILE_REPAIR_ACCESSORIES"].includes(type)) {
+      if (["CONTRACTING", "GROCERY", "CLOTHING_RETAIL", "TAILORING", "FABRIC_RETAIL", "TAILORING_FABRIC_RETAIL", "TOBACCO_SHISHA", "MOBILE_REPAIR_ACCESSORIES", "BARBER_SALON"].includes(type)) {
         await initializeCompanyChart(tx, companyId, type);
       }
       return updated;

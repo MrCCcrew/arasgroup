@@ -9,7 +9,7 @@ import { createJournalEntry, getCurrentFiscalYear, postJournalEntry, reverseJour
 
 type Kind = "PURCHASE" | "EXPENSE" | "SALE" | "DEPOSIT" | "STATEMENT";
 const KINDS: Kind[] = ["PURCHASE", "EXPENSE", "SALE", "DEPOSIT", "STATEMENT"];
-const RETAIL_TYPES = ["GROCERY", "CLOTHING_RETAIL", "FABRIC_RETAIL", "TAILORING_FABRIC_RETAIL", "TAILORING", "TOBACCO_SHISHA", "MOBILE_REPAIR_ACCESSORIES"] as const;
+const RETAIL_TYPES = ["GROCERY", "CLOTHING_RETAIL", "FABRIC_RETAIL", "TAILORING_FABRIC_RETAIL", "TAILORING", "TOBACCO_SHISHA", "MOBILE_REPAIR_ACCESSORIES", "BARBER_SALON"] as const;
 const EXTENSIONS: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "application/pdf": "pdf" };
 
 function codesFor(type: string) {
@@ -18,6 +18,7 @@ function codesFor(type: string) {
   if (type === "TAILORING") return { inventory: "1063", revenue: "4055" };
   if (type === "TOBACCO_SHISHA") return { inventory: "1066", revenue: "4056" };
   if (type === "MOBILE_REPAIR_ACCESSORIES") return { inventory: "1067", revenue: "4057" };
+  if (type === "BARBER_SALON") return { inventory: "1068", revenue: "4058" };
   return { inventory: "1060", revenue: "4050" };
 }
 function paymentAccount(method: string, kind: Exclude<Kind, "STATEMENT">) {

@@ -6,7 +6,7 @@ import { assertCompanyAccess, assertPermission, requireRequestSession } from "@/
 import { createJournalEntry, getCurrentFiscalYear, postJournalEntry } from "@/lib/accounting/journal-engine";
 import { uploadToR2 } from "@/lib/storage/r2";
 
-const retailTypes = ["GROCERY", "CLOTHING_RETAIL", "FABRIC_RETAIL", "TAILORING_FABRIC_RETAIL", "TAILORING", "TOBACCO_SHISHA", "MOBILE_REPAIR_ACCESSORIES"] as const;
+const retailTypes = ["GROCERY", "CLOTHING_RETAIL", "FABRIC_RETAIL", "TAILORING_FABRIC_RETAIL", "TAILORING", "TOBACCO_SHISHA", "MOBILE_REPAIR_ACCESSORIES", "BARBER_SALON"] as const;
 const extensions: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "application/pdf": "pdf" };
 
 function inventoryCode(type: string) {
@@ -15,6 +15,7 @@ function inventoryCode(type: string) {
   if (type === "TAILORING") return "1063";
   if (type === "TOBACCO_SHISHA") return "1066";
   if (type === "MOBILE_REPAIR_ACCESSORIES") return "1067";
+  if (type === "BARBER_SALON") return "1068";
   return "1060";
 }
 function paymentCode(method: string) { return method === "BANK" ? "1010" : "1000"; }

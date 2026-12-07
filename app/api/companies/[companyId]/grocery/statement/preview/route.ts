@@ -6,7 +6,7 @@ import { extractPdfText } from "@/lib/owner-management/pdf-text";
 import { normalizeMid, parseNbkVisualRows } from "@/lib/owner-management/nbk-parser";
 import { savePreview } from "@/lib/owner-management/preview-store";
 
-const retailTypes = ["GROCERY", "CLOTHING_RETAIL", "FABRIC_RETAIL", "TAILORING_FABRIC_RETAIL", "TAILORING", "TOBACCO_SHISHA", "MOBILE_REPAIR_ACCESSORIES"] as const;
+const retailTypes = ["GROCERY", "CLOTHING_RETAIL", "FABRIC_RETAIL", "TAILORING_FABRIC_RETAIL", "TAILORING", "TOBACCO_SHISHA", "MOBILE_REPAIR_ACCESSORIES", "BARBER_SALON"] as const;
 export const runtime = "nodejs";
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ companyId: string }> }) {

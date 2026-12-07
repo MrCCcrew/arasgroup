@@ -5,7 +5,7 @@ import { assertCompanyAccess, assertPermission, requireRequestSession } from "@/
 import { createJournalEntry, getCurrentFiscalYear, postJournalEntry } from "@/lib/accounting/journal-engine";
 import { initializeCompanyChart } from "@/lib/accounting/company-chart";
 
-const retailTypes = ["GROCERY", "CLOTHING_RETAIL", "FABRIC_RETAIL", "TAILORING_FABRIC_RETAIL", "TAILORING", "TOBACCO_SHISHA", "MOBILE_REPAIR_ACCESSORIES"] as const;
+const retailTypes = ["GROCERY", "CLOTHING_RETAIL", "FABRIC_RETAIL", "TAILORING_FABRIC_RETAIL", "TAILORING", "TOBACCO_SHISHA", "MOBILE_REPAIR_ACCESSORIES", "BARBER_SALON"] as const;
 
 async function access(request: NextRequest, companyId: string, action: "VIEW" | "CREATE") {
   const session = await requireRequestSession(request);
@@ -22,7 +22,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const { companyId } = await params; const session = await access(request, companyId, "VIEW");
   if (session instanceof NextResponse) return session;
   const [company, openingInventory, purchases, expenses, products, sales, deposits, devices, statements] = await Promise.all([
-    prisma.company.findUniqueOrThrow({ where: { id: companyId }, select: { retailAverageGrossMargin: true, retailAverageMarginAsOf: true } }),
+    prisma.company.findUniqueOrThrow({ where: { id: companyId }, select: { type: true, retailAverageGrossMargin: true, retailAverageMarginAsOf: true } }),
     prisma.groceryOpeningInventory.findUnique({ where: { companyId } }),
     prisma.groceryPurchaseInvoice.findMany({ where: { companyId }, orderBy: { date: "desc" }, take: 100 }),
     prisma.groceryOperatingExpense.findMany({ where: { companyId }, orderBy: { date: "desc" }, take: 100 }),
@@ -49,7 +49,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const estimatedCostOfSales = averageGrossMarginPercent === null ? null : salesValue * (1 - averageGrossMarginPercent / 100);
   const costOfSales = estimatedCostOfSales;
   const expenseValue = expenses.reduce((sum, row) => sum + Number(row.amount), 0);
-  return NextResponse.json({ success: true, data: { openingInventory, purchases, expenses, products, sales, deposits, devices, statements, summary: { opening, purchaseValue, openingCreditPayables, salesValue, costOfSales, estimatedCostOfSales, averageGrossMarginPercent, averageMarginAsOf: company.retailAverageMarginAsOf, expenseValue, inventoryValue: opening + purchaseValue } } });
+  return NextResponse.json({ success: true, data: { companyType: company.type, openingInventory, purchases, expenses, products, sales, deposits, devices, statements, summary: { opening, purchaseValue, openingCreditPayables, salesValue, costOfSales, estimatedCostOfSales, averageGrossMarginPercent, averageMarginAsOf: company.retailAverageMarginAsOf, expenseValue, inventoryValue: opening + purchaseValue } } });
 }
 
 const productSchema = z.object({ action: z.literal("PRODUCT"), sku: z.string().trim().min(1), nameAr: z.string().trim().min(1), unit: z.string().trim().min(1).default("قطعة"), quantity: z.coerce.number().min(0), costPrice: z.coerce.number().min(0), salePrice: z.coerce.number().min(0) });
@@ -63,6 +63,7 @@ function inventoryAccountCode(type: string) {
   if (type === "TAILORING") return "1063";
   if (type === "TOBACCO_SHISHA") return "1066";
   if (type === "MOBILE_REPAIR_ACCESSORIES") return "1067";
+  if (type === "BARBER_SALON") return "1068";
   return "1060";
 }
 

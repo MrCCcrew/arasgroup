@@ -8,7 +8,7 @@ const createCompanySchema = z.object({
   groupId: z.string(),
   nameAr: z.string().min(2, "الاسم مطلوب"),
   nameEn: z.string().optional(),
-  type: z.enum(["DELIVERY", "CAR_WASH", "GENERAL_TRADING", "TRADING", "HOLDING", "OTHER", "OWNER_MANAGED", "CONTRACTING", "GROCERY", "CLOTHING_RETAIL", "TAILORING", "FABRIC_RETAIL", "TAILORING_FABRIC_RETAIL", "TOBACCO_SHISHA", "MOBILE_REPAIR_ACCESSORIES"]),
+  type: z.enum(["DELIVERY", "CAR_WASH", "GENERAL_TRADING", "TRADING", "HOLDING", "OTHER", "OWNER_MANAGED", "CONTRACTING", "GROCERY", "CLOTHING_RETAIL", "TAILORING", "FABRIC_RETAIL", "TAILORING_FABRIC_RETAIL", "TOBACCO_SHISHA", "MOBILE_REPAIR_ACCESSORIES", "BARBER_SALON"]),
   commercialReg: z.string().optional(),
   address: z.string().optional(),
   phone: z.string().optional(),

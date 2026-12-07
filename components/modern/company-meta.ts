@@ -15,10 +15,11 @@ export const COMPANY_TYPE_LABELS_AR: Record<string, string> = {
   TAILORING_FABRIC_RETAIL: "خياطة وبيع أقمشة",
   TOBACCO_SHISHA: "سجائر وشيشة",
   MOBILE_REPAIR_ACCESSORIES: "إكسسوارات وتصليح موبايل",
+  BARBER_SALON: "صالون رجالي",
   OTHER: "أخرى",
 };
 
-const RETAIL = ["GROCERY", "CLOTHING_RETAIL", "TAILORING", "FABRIC_RETAIL", "TAILORING_FABRIC_RETAIL", "TOBACCO_SHISHA", "MOBILE_REPAIR_ACCESSORIES"];
+const RETAIL = ["GROCERY", "CLOTHING_RETAIL", "TAILORING", "FABRIC_RETAIL", "TAILORING_FABRIC_RETAIL", "TOBACCO_SHISHA", "MOBILE_REPAIR_ACCESSORIES", "BARBER_SALON"];
 
 /** Tailwind classes for the soft avatar (background + text) of a company type. */
 export function companyAvatarClasses(type: string): string {
