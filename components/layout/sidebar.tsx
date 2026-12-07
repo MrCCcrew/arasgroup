@@ -269,7 +269,9 @@ function filterCompanyNav(user: SessionUser, company: CompanyNavContext, items: 
           return !child.module || hasPermission(user, child.module, "VIEW", { companyId: company.id });
         }),
       }
-    : item);
+    : item).map((item) =>
+    // Barber salons use the same retail module but carry no inventory.
+    company.type === "BARBER_SALON" && item.labelKey === "nav.groceryOperations" ? { ...item, labelKey: "nav.salonOperations" } : item);
 }
 
 interface SidebarProps {

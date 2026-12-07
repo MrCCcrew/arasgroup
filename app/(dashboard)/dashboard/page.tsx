@@ -1,4 +1,5 @@
 ﻿import Image from "next/image";
+import { companyTypeLabel } from "@/components/modern/company-meta";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { AlertTriangle, Building2, Search, TrendingUp, Truck, UserRound, Users } from "lucide-react";
@@ -216,7 +217,7 @@ export default async function GroupDashboardPage({ searchParams }: { searchParam
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-semibold text-foreground group-hover:text-primary">{company.nameAr}</p>
                         <div className="mt-1 flex items-center gap-2 text-[11px] text-muted-foreground">
-                          <span className="truncate">{companyTypeLabels[company.type] ?? company.type}</span>
+                          <span className="truncate">{companyTypeLabels[company.type] ?? companyTypeLabel(company.type)}</span>
                           <span className="h-1 w-1 shrink-0 rounded-full bg-border" />
                           <span className="inline-flex shrink-0 items-center gap-1"><Users size={11} /> {employeeCount}</span>
                           {company._count.branches > 0 && <span className="shrink-0">{company._count.branches} {"\u0641\u0631\u0639"}</span>}
@@ -284,7 +285,7 @@ export default async function GroupDashboardPage({ searchParams }: { searchParam
                       </div>
                       <div className="min-w-0 flex-1">
                         <h3 className="truncate font-bold text-foreground">{company.nameAr}</h3>
-                        <p className="mt-0.5 text-xs text-muted-foreground">{companyTypeLabels[company.type] ?? company.type}</p>
+                        <p className="mt-0.5 text-xs text-muted-foreground">{companyTypeLabels[company.type] ?? companyTypeLabel(company.type)}</p>
                       </div>
                     </div>
 

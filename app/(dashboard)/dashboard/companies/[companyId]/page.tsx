@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { companyTypeLabel } from "@/components/modern/company-meta";
 import { notFound, redirect } from "next/navigation";
 import {
   AlertTriangle,
@@ -234,7 +235,7 @@ export default async function CompanyDashboardPage({ params }: Props) {
 
   if ((await getUiStyle()) === "modern") {
     const en = locale === "en";
-    const typeLabel = companyTypeLabels[locale][company.type as keyof typeof companyTypeLabels.ar] ?? company.type;
+    const typeLabel = companyTypeLabels[locale][company.type as keyof typeof companyTypeLabels.ar] ?? companyTypeLabel(company.type);
     const initial = (companyName.replace(/^\s*(شركة|شركه)\s+/, "").trim() || companyName).charAt(0);
     const kpis: Array<{ label: string; value: number; icon: React.ReactNode; tone?: "warn" | "crit"; href?: string }> = [
       { label: en ? "Total employees" : "إجمالي الموظفين", value: company._count.employees, icon: <Users size={18} /> },
@@ -431,7 +432,7 @@ export default async function CompanyDashboardPage({ params }: Props) {
     <div>
       <Header
         title={companyName}
-        subtitle={companyTypeLabels[locale][company.type as keyof typeof companyTypeLabels.ar] ?? company.type}
+        subtitle={companyTypeLabels[locale][company.type as keyof typeof companyTypeLabels.ar] ?? companyTypeLabel(company.type)}
         companyId={companyId}
       />
 
