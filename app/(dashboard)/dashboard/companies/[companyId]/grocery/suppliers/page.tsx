@@ -16,7 +16,7 @@ type Row = { date: string; kind: "INVOICE" | "PAYMENT"; ref: string; description
 
 const NO_NAME = "بدون اسم مورد";
 const money = (v: number) => v.toLocaleString("en-US", { minimumFractionDigits: 3, maximumFractionDigits: 3 });
-const methodAr: Record<string, string> = { CASH: "نقدي", KNET: "كي نت", BANK: "تحويل بنكي", CREDIT: "آجل" };
+const methodAr: Record<string, string> = { CASH: "نقدي", KNET: "كي نت", LINK: "لينك", BANK: "تحويل بنكي", CREDIT: "آجل" };
 const supplierOf = (i: Invoice) => (i.supplierName ?? "").trim() || NO_NAME;
 const day = (d: string) => d.slice(0, 10);
 

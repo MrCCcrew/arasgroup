@@ -19,7 +19,10 @@ function inventoryCode(type: string) {
   if (type === "BARBER_SALON") return "5109"; // salons carry no stock: purchases are expensed
   return "1060";
 }
-function paymentCode(method: string) { return method === "BANK" ? "1010" : "1000"; }
+// A supplier is paid from the cash box (CASH) or from the bank: by KNET card, by a payment
+// link (LINK), or by transfer (BANK, older records).
+const SETTLEMENT_METHODS = ["CASH", "KNET", "LINK", "BANK"];
+function paymentCode(method: string) { return method === "CASH" ? "1000" : "1010"; }
 
 async function access(request: NextRequest, companyId: string, action: "VIEW" | "CREATE") {
   const session = await requireRequestSession(request);
@@ -82,7 +85,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     }
     if (action === "SETTLEMENT") {
       const invoiceId = String(form.get("invoiceId") ?? ""); const dateText = String(form.get("date") ?? ""); const amount = Number(form.get("amount") ?? 0); const paymentMethod = String(form.get("paymentMethod") ?? "CASH"); const notes = String(form.get("notes") ?? "").trim() || null;
-      if (!invoiceId || !dateText || !Number.isFinite(amount) || amount <= 0 || !["CASH", "BANK"].includes(paymentMethod)) return NextResponse.json({ success: false, error: "Enter a valid settlement" }, { status: 400 });
+      if (!invoiceId || !dateText || !Number.isFinite(amount) || amount <= 0 || !SETTLEMENT_METHODS.includes(paymentMethod)) return NextResponse.json({ success: false, error: "Enter a valid settlement" }, { status: 400 });
       const settlement = await prisma.$transaction(async (tx) => {
         const invoice = await tx.groceryPurchaseInvoice.findFirst({ where: { id: invoiceId, companyId, paymentMethod: "CREDIT" } });
         if (!invoice) throw new Error("Credit invoice was not found");
@@ -107,6 +110,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         if (duplicate) return NextResponse.json({ success: true, alreadyExists: true, data: duplicate });
       }
     }
+    const message = error instanceof Error ? error.message : "";
+    if (message === "Settlement exceeds the outstanding amount") return NextResponse.json({ success: false, error: "مبلغ السداد أكبر من المتبقي على الفاتورة" }, { status: 400 });
+    if (message === "Credit invoice was not found") return NextResponse.json({ success: false, error: "الفاتورة الآجلة غير موجودة" }, { status: 404 });
     return NextResponse.json({ success: false, error: "Unable to save payable" }, { status: 500 });
   }
 }
