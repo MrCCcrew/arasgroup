@@ -249,7 +249,10 @@ async function mergeBack(source: { id: string }, branchByLicense: Map<string, st
         } else {
           licenseMap.set(l.id, l.id);
           log(`- ترخيص ${l.licenseNumber} ${l.commercialNameAr}: مختلف → يتنقل للوادي الفضي كترخيص فرعي على نفس الفرع`);
-          if (APPLY) await tx.license.update({ where: { id: l.id }, data: { companyId: source.id, isMainLicense: false, mainLicenseId: target.mainLicenseId ?? target.id, branchId } });
+          if (APPLY) {
+            await tx.license.update({ where: { id: l.id }, data: { companyId: source.id, isMainLicense: false, mainLicenseId: target.mainLicenseId ?? target.id, branchId: branchId && !branchId.startsWith("(") ? branchId : null } });
+            if (branchId && !branchId.startsWith("(")) await tx.employee.updateMany({ where: { companyId: source.id, isDeleted: false, OR: [{ licenseId: l.id }, { residencyLicenseId: l.id }, { workPermitLicenseId: l.id }] }, data: { branchId } });
+          }
         }
       }
 
