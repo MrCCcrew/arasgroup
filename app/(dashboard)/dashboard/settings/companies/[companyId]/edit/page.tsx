@@ -52,7 +52,13 @@ export default function EditCompanyPage() {
   const [form, setForm] = useState({
     nameAr: "", nameEn: "", type: "TRADING",
     commercialReg: "", address: "", phone: "", email: "", isActive: true,
+    parentCompanyId: "",
   });
+  const [isSubCompany, setIsSubCompany] = useState(false);
+  const [parentOptions, setParentOptions] = useState<{ id: string; nameAr: string }[]>([]);
+  useEffect(() => {
+    fetch("/api/companies").then((r) => r.json()).then((d) => { if (d.success) setParentOptions(d.data.filter((c: { id: string }) => c.id !== companyId).map((c: { id: string; nameAr: string }) => ({ id: c.id, nameAr: c.nameAr }))); }).catch(() => {});
+  }, [companyId]);
 
   useEffect(() => {
     Promise.all([
@@ -71,7 +77,9 @@ export default function EditCompanyPage() {
           phone: c.phone ?? "",
           email: c.email ?? "",
           isActive: c.isActive,
+          parentCompanyId: (c as unknown as { parentCompanyId?: string | null }).parentCompanyId ?? "",
         });
+        setIsSubCompany(!!(c as unknown as { parentCompanyId?: string | null }).parentCompanyId);
       }
       if (grps.success) setGroups(grps.data);
     });
@@ -96,7 +104,8 @@ export default function EditCompanyPage() {
 
     setLoading(true);
     try {
-      const body: any = { ...form };
+      const body: any = { ...form, parentCompanyId: isSubCompany ? form.parentCompanyId || null : null };
+      if (isSubCompany && !form.parentCompanyId) { setError("اختر الشركة الرئيسية"); setLoading(false); return; }
 
       if (groupAction === "separate") {
         body.newGroupNameAr = newGroupNameAr.trim();
@@ -249,6 +258,23 @@ export default function EditCompanyPage() {
               <div className="md:col-span-2">
                 <label className="block text-sm font-medium mb-1.5">الاسم بالإنجليزي</label>
                 <input type="text" value={form.nameEn} onChange={(e) => set("nameEn", e.target.value)} className="input-field w-full" dir="ltr" />
+              </div>
+              <div className="md:col-span-2 rounded-xl border bg-muted/30 p-3">
+                <p className="mb-2 text-sm font-medium">تبعية الشركة</p>
+                <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="تبعية الشركة">
+                  <button type="button" role="radio" aria-checked={!isSubCompany} onClick={() => setIsSubCompany(false)} className={`rounded-xl border p-3 text-start ${!isSubCompany ? "border-primary bg-primary/10 font-bold text-primary" : "bg-background"}`}>
+                    شركة رئيسية<span className="block text-xs font-normal text-muted-foreground">مستقلة، ويمكن تكون لها فروع وشركات تابعة</span>
+                  </button>
+                  <button type="button" role="radio" aria-checked={isSubCompany} onClick={() => setIsSubCompany(true)} className={`rounded-xl border p-3 text-start ${isSubCompany ? "border-primary bg-primary/10 font-bold text-primary" : "bg-background"}`}>
+                    شركة تابعة لشركة رئيسية<span className="block text-xs font-normal text-muted-foreground">قانونياً فرع من شركة تانية، وتشتغل بحساباتها</span>
+                  </button>
+                </div>
+                {isSubCompany && (
+                  <select value={form.parentCompanyId} onChange={(e) => set("parentCompanyId", e.target.value)} className="input-field mt-2 w-full" aria-label="الشركة الرئيسية">
+                    <option value="">اختر الشركة الرئيسية</option>
+                    {parentOptions.map((c) => <option key={c.id} value={c.id}>{c.nameAr}</option>)}
+                  </select>
+                )}
               </div>
               <div>
                 <label className="block text-sm font-medium mb-1.5">نوع النشاط</label>

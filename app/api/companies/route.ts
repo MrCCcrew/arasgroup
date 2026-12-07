@@ -9,6 +9,8 @@ const createCompanySchema = z.object({
   nameAr: z.string().min(2, "الاسم مطلوب"),
   nameEn: z.string().optional(),
   type: z.enum(["DELIVERY", "CAR_WASH", "GENERAL_TRADING", "TRADING", "HOLDING", "OTHER", "OWNER_MANAGED", "CONTRACTING", "GROCERY", "CLOTHING_RETAIL", "TAILORING", "FABRIC_RETAIL", "TAILORING_FABRIC_RETAIL", "TOBACCO_SHISHA", "MOBILE_REPAIR_ACCESSORIES", "BARBER_SALON", "GIFTS_RETAIL", "EDUCATION_SERVICES", "TRADING_CONTRACTING"]),
+  /** Set when the company is legally a branch of another (main) company. */
+  parentCompanyId: z.string().optional(),
   commercialReg: z.string().optional(),
   address: z.string().optional(),
   phone: z.string().optional(),
@@ -54,6 +56,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: false, error: parsed.error.errors[0].message }, { status: 400 });
     }
 
+    if (parsed.data.parentCompanyId && !(await prisma.company.findFirst({ where: { id: parsed.data.parentCompanyId, isActive: true }, select: { id: true } }))) {
+      return NextResponse.json({ success: false, error: "الشركة الرئيسية غير موجودة" }, { status: 400 });
+    }
     const company = await prisma.$transaction(async (tx) => {
       const created = await tx.company.create({ data: parsed.data });
       await initializeCompanyChart(tx, created.id, created.type);

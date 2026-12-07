@@ -39,6 +39,7 @@ export async function PATCH(request: NextRequest, { params }: Props) {
     const {
       nameAr, nameEn, type, commercialReg, address, phone, email,
       isActive, sortOrder,
+      parentCompanyId,   // string = sub-company of that main company, null = main company
       // Group change options
       groupId,           // move to existing group
       newGroupNameAr,    // create new group and move there
@@ -52,6 +53,17 @@ export async function PATCH(request: NextRequest, { params }: Props) {
         data: { nameAr: newGroupNameAr },
       });
       targetGroupId = newGroup.id;
+    }
+
+    // A company cannot be its own parent, and the chain must not loop back to it.
+    if (parentCompanyId) {
+      let cursor: string | null = String(parentCompanyId);
+      for (let depth = 0; cursor && depth < 20; depth++) {
+        if (cursor === companyId) return NextResponse.json({ success: false, error: "لا يمكن جعل الشركة تابعة لنفسها أو لإحدى الشركات التابعة لها" }, { status: 400 });
+        const row: { parentCompanyId: string | null } | null = await prisma.company.findUnique({ where: { id: cursor }, select: { parentCompanyId: true } });
+        if (!row) return NextResponse.json({ success: false, error: "الشركة الرئيسية غير موجودة" }, { status: 400 });
+        cursor = row.parentCompanyId;
+      }
     }
 
     const company = await prisma.$transaction(async tx => {
@@ -71,6 +83,7 @@ export async function PATCH(request: NextRequest, { params }: Props) {
         ...(email !== undefined ? { email } : {}),
         ...(isActive !== undefined ? { isActive } : {}),
         ...(sortOrder !== undefined ? { sortOrder } : {}),
+        ...(parentCompanyId !== undefined ? { parentCompanyId: parentCompanyId || null } : {}),
         ...(targetGroupId ? { groupId: targetGroupId } : {}),
       },
       include: { group: true },

@@ -38,6 +38,11 @@ export default function NewCompanyPage() {
   const [error, setError] = useState("");
   const [groups, setGroups] = useState<Group[]>([]);
   const [createNewGroup, setCreateNewGroup] = useState(false);
+  const [isSubCompany, setIsSubCompany] = useState(false);
+  const [parentOptions, setParentOptions] = useState<{ id: string; nameAr: string }[]>([]);
+  useEffect(() => {
+    fetch("/api/companies").then((r) => r.json()).then((d) => { if (d.success) setParentOptions(d.data.map((c: { id: string; nameAr: string }) => ({ id: c.id, nameAr: c.nameAr }))); }).catch(() => {});
+  }, []);
 
   const [form, setForm] = useState({
     groupId: preselectedGroupId,
@@ -45,6 +50,7 @@ export default function NewCompanyPage() {
     nameAr: "",
     nameEn: "",
     type: "TRADING",
+    parentCompanyId: "",
     commercialReg: "",
     address: "",
     phone: "",
@@ -92,6 +98,7 @@ export default function NewCompanyPage() {
           nameAr: form.nameAr,
           nameEn: form.nameEn || undefined,
           type: form.type,
+          parentCompanyId: isSubCompany && form.parentCompanyId ? form.parentCompanyId : undefined,
           commercialReg: form.commercialReg || undefined,
           address: form.address || undefined,
           phone: form.phone || undefined,
@@ -211,6 +218,23 @@ export default function NewCompanyPage() {
                   className="input-field w-full"
                   dir="ltr"
                 />
+              </div>
+              <div className="md:col-span-2 rounded-xl border bg-muted/30 p-3">
+                <p className="mb-2 text-sm font-medium">تبعية الشركة <span className="text-red-500">*</span></p>
+                <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="تبعية الشركة">
+                  <button type="button" role="radio" aria-checked={!isSubCompany} onClick={() => setIsSubCompany(false)} className={`rounded-xl border p-3 text-start ${!isSubCompany ? "border-primary bg-primary/10 font-bold text-primary" : "bg-background"}`}>
+                    شركة رئيسية<span className="block text-xs font-normal text-muted-foreground">مستقلة، ويمكن تكون لها فروع وشركات تابعة</span>
+                  </button>
+                  <button type="button" role="radio" aria-checked={isSubCompany} onClick={() => setIsSubCompany(true)} className={`rounded-xl border p-3 text-start ${isSubCompany ? "border-primary bg-primary/10 font-bold text-primary" : "bg-background"}`}>
+                    شركة تابعة لشركة رئيسية<span className="block text-xs font-normal text-muted-foreground">قانونياً فرع من شركة تانية، وتشتغل بحساباتها</span>
+                  </button>
+                </div>
+                {isSubCompany && (
+                  <select required value={form.parentCompanyId} onChange={(e) => set("parentCompanyId", e.target.value)} className="input-field mt-2 w-full" aria-label="الشركة الرئيسية">
+                    <option value="">اختر الشركة الرئيسية</option>
+                    {parentOptions.map((c) => <option key={c.id} value={c.id}>{c.nameAr}</option>)}
+                  </select>
+                )}
               </div>
               <div>
                 <label className="block text-sm font-medium mb-1.5">
