@@ -9,11 +9,26 @@ export type AccountKind = "MANAGEMENT" | "COMPANY";
 
 export const COMPANY_ACCOUNT_ROLES = ["GROCERY_EMPLOYEE", "CONTRACTING_SITE_EMPLOYEE"] as const;
 
-export function accountKind(user: { accountType: string; roles?: { role?: { name?: string | null } | null }[] }): AccountKind {
+type KindInput = {
+  accountType: string;
+  isSuperAdmin?: boolean;
+  hasGlobalGroupAccess?: boolean;
+  groupAccess?: unknown[];
+  roles?: { companyId?: string | null; role?: { name?: string | null } | null }[];
+  companyAccess?: { companyId: string }[];
+};
+
+export function accountKind(user: KindInput): AccountKind {
   if (user.accountType !== "ADMIN") return "COMPANY";
-  const roleNames = (user.roles ?? []).map((r) => r.role?.name ?? "");
+  if (user.isSuperAdmin || user.hasGlobalGroupAccess || (user.groupAccess?.length ?? 0) > 0) return "MANAGEMENT";
+  const roles = user.roles ?? [];
+  const roleNames = roles.map((r) => r.role?.name ?? "");
   if (roleNames.length && roleNames.every((n) => (COMPANY_ACCOUNT_ROLES as readonly string[]).includes(n))) return "COMPANY";
-  return "MANAGEMENT";
+  // A group-level role (no company on it) means the person works for the group office.
+  if (roles.some((r) => !r.companyId)) return "MANAGEMENT";
+  // Otherwise: tied to a single company only -> that company's own staff account.
+  const companies = new Set([...(user.companyAccess ?? []).map((c) => c.companyId), ...roles.map((r) => r.companyId).filter(Boolean)]);
+  return companies.size <= 1 ? "COMPANY" : "MANAGEMENT";
 }
 
 export const ACCOUNT_TYPE_LABELS_AR: Record<string, string> = {
@@ -25,7 +40,8 @@ export const ACCOUNT_TYPE_LABELS_AR: Record<string, string> = {
   ADMIN: "مستخدم",
 };
 
-export function companyAccountLabel(user: { accountType: string; roles?: { role?: { name?: string | null } | null }[] }): string {
+export function companyAccountLabel(user: KindInput): string {
   if (user.accountType === "ADMIN" && (user.roles ?? []).some((r) => r.role?.name === "CONTRACTING_SITE_EMPLOYEE")) return ACCOUNT_TYPE_LABELS_AR.CONTRACTING_SITE_EMPLOYEE;
+  if (user.accountType === "ADMIN") return "مستخدم على شركة واحدة";
   return ACCOUNT_TYPE_LABELS_AR[user.accountType] ?? user.accountType;
 }

@@ -15,6 +15,8 @@ async function loadCompanyAccounts(): Promise<CompanyAccountRow[]> {
   const users = await prisma.user.findMany({
     select: {
       id: true, nameAr: true, email: true, isActive: true, accountType: true, createdAt: true,
+      isSuperAdmin: true, hasGlobalGroupAccess: true, groupAccess: { select: { id: true } },
+      companyAccess: { select: { companyId: true, company: { select: { nameAr: true } } } },
       roles: { select: { companyId: true, role: { select: { name: true } }, company: { select: { nameAr: true } } } },
       branchAccess: { select: { branch: { select: { nameAr: true } } } },
       employee: { select: { companyId: true, company: { select: { nameAr: true } }, branch: { select: { nameAr: true } } } },
@@ -26,8 +28,8 @@ async function loadCompanyAccounts(): Promise<CompanyAccountRow[]> {
     return {
       id: u.id, nameAr: u.nameAr, email: u.email, isActive: u.isActive, createdAt: u.createdAt,
       label: companyAccountLabel(u),
-      companyId: role?.companyId ?? u.employee?.companyId ?? null,
-      companyName: role?.company?.nameAr ?? u.employee?.company?.nameAr ?? "بدون شركة",
+      companyId: role?.companyId ?? u.employee?.companyId ?? u.companyAccess[0]?.companyId ?? null,
+      companyName: role?.company?.nameAr ?? u.employee?.company?.nameAr ?? u.companyAccess[0]?.company.nameAr ?? "بدون شركة",
       branchName: u.branchAccess[0]?.branch.nameAr ?? u.employee?.branch?.nameAr ?? null,
     };
   });

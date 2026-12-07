@@ -34,12 +34,20 @@ export default async function ActivityMonitorPage() {
       nameEn: true,
       email: true,
       accountType: true,
-      roles: { select: { role: { select: { name: true } }, company: { select: { nameAr: true } } } },
+      isSuperAdmin: true,
+      hasGlobalGroupAccess: true,
+      groupAccess: { select: { id: true } },
+      companyAccess: { select: { companyId: true, company: { select: { nameAr: true } } } },
+      roles: { select: { companyId: true, role: { select: { name: true } }, company: { select: { nameAr: true } } } },
     },
     orderBy: { nameAr: "asc" },
   });
   // Group management staff and company/branch accounts separately in the picker.
-  const users = rawUsers.map(({ accountType, roles, ...u }) => ({ ...u, kind: accountKind({ accountType, roles }), companyName: roles.find((r) => r.company)?.company?.nameAr ?? null }));
+  const users = rawUsers.map(({ accountType, roles, isSuperAdmin, hasGlobalGroupAccess, groupAccess, companyAccess, ...u }) => ({
+    ...u,
+    kind: accountKind({ accountType, roles, isSuperAdmin, hasGlobalGroupAccess, groupAccess, companyAccess }),
+    companyName: roles.find((r) => r.company)?.company?.nameAr ?? companyAccess[0]?.company.nameAr ?? null,
+  }));
 
   return (
     <div>
