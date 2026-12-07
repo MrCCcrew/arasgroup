@@ -308,8 +308,14 @@ async function reconcileAttachments() {
   const licAtt = await prisma.attachment.findMany({ where: { OR: [{ refModule: "LICENSE" }, { entityType: "LICENSE" }] }, select: { id: true, companyId: true, branchId: true, refId: true, refModule: true, entityId: true, entityType: true } });
   const licIds = [...new Set(licAtt.map((a) => (a.entityType === "LICENSE" && a.entityId) || a.refId).filter(Boolean))] as string[];
   const licCompany = new Map((await prisma.license.findMany({ where: { id: { in: licIds } }, select: { id: true, companyId: true } })).map((l) => [l.id, l.companyId]));
-  // Employee attachments
-  const empAtt = await prisma.attachment.findMany({ where: { entityType: "EMPLOYEE" }, select: { id: true, companyId: true, branchId: true, entityId: true } });
+  // Employee attachments: entityType EMPLOYEE, or any other attachment whose entity/ref id is an
+  // employee (uploads from other screens), except payroll history files that stay with the books.
+  const types = await prisma.attachment.groupBy({ by: ["refModule", "entityType"], where: { deletedAt: null }, _count: { _all: true } });
+  log(`- كل المرفقات حسب النوع: ${types.map((t) => `${t.refModule}/${t.entityType ?? "-"}: ${t._count._all}`).join("، ")}`);
+  const candidates = await prisma.attachment.findMany({ where: { refModule: { notIn: ["LICENSE", "END_OF_SERVICE", "LEAVE_PAY", "CONTRACTING", "VEHICLE"] }, OR: [{ entityType: "EMPLOYEE" }, { entityType: null }] }, select: { id: true, companyId: true, branchId: true, entityId: true, refId: true, entityType: true } });
+  const candidateIds = [...new Set(candidates.flatMap((a) => [a.entityId, a.refId]).filter(Boolean))] as string[];
+  const knownEmployees = new Set((await prisma.employee.findMany({ where: { id: { in: candidateIds } }, select: { id: true } })).map((e) => e.id));
+  const empAtt = candidates.map((a) => ({ ...a, entityId: a.entityType === "EMPLOYEE" ? a.entityId : (a.entityId && knownEmployees.has(a.entityId) ? a.entityId : a.refId) })).filter((a) => a.entityId && knownEmployees.has(a.entityId));
   const empIds = [...new Set(empAtt.map((a) => a.entityId).filter(Boolean))] as string[];
   const emp = new Map((await prisma.employee.findMany({ where: { id: { in: empIds } }, select: { id: true, companyId: true, branchId: true } })).map((e) => [e.id, e]));
 
