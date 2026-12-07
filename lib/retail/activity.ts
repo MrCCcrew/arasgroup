@@ -34,12 +34,16 @@ export type RetailBranch = { id: string; nameAr: string; activityType: string };
 
 /** Active branches of a company that run a retail activity of their own. */
 export async function retailBranches(companyId: string): Promise<RetailBranch[]> {
+  // A branch without its own activity works under the company's activity (e.g. grocery
+  // branches of a grocery company), so it counts when the company itself is retail.
+  const company = await prisma.company.findUnique({ where: { id: companyId }, select: { type: true } });
+  const companyRetail = isRetailActivity(company?.type);
   const rows = await prisma.branch.findMany({
-    where: { companyId, isActive: true, activityType: { in: [...RETAIL_ACTIVITY_TYPES] } },
+    where: { companyId, isActive: true, OR: [{ activityType: { in: [...RETAIL_ACTIVITY_TYPES] } }, ...(companyRetail ? [{ activityType: null }] : [])] },
     select: { id: true, nameAr: true, activityType: true },
     orderBy: [{ sortOrder: "asc" }, { nameAr: "asc" }],
   });
-  return rows.map((b) => ({ id: b.id, nameAr: b.nameAr, activityType: b.activityType as string }));
+  return rows.map((b) => ({ id: b.id, nameAr: b.nameAr, activityType: (b.activityType as string | null) ?? (company!.type as string) }));
 }
 
 /**
