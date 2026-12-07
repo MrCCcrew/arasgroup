@@ -75,7 +75,14 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const fromDateText = String(form.get("fromDate") ?? ""); const toDateText = String(form.get("toDate") ?? "");
     const paymentMethod = String(form.get("paymentMethod") ?? "CASH"); const notes = String(form.get("notes") ?? "").trim() || null;
     if (!KINDS.includes(kind)) return NextResponse.json({ success: false, error: "Select the document type" }, { status: 400 });
-    if (!(file instanceof File) || !EXTENSIONS[file.type] || file.size > 10 * 1024 * 1024) return NextResponse.json({ success: false, error: "Attach a PDF or image up to 10 MB" }, { status: 400 });
+    // Barber salons record many small cash sales without a printed receipt, so
+    // the attachment is optional for salon sales only. When a file is sent it
+    // is still validated exactly as before.
+    const companyType = (await prisma.company.findUnique({ where: { id: companyId }, select: { type: true } }))?.type;
+    const attachmentOptional = kind === "SALE" && companyType === "BARBER_SALON";
+    const hasFile = file instanceof File && file.size > 0;
+    if (!hasFile && !attachmentOptional) return NextResponse.json({ success: false, error: "Attach a PDF or image up to 10 MB" }, { status: 400 });
+    if (hasFile && (!EXTENSIONS[file.type] || file.size > 10 * 1024 * 1024)) return NextResponse.json({ success: false, error: "Attach a PDF or image up to 10 MB" }, { status: 400 });
     const employeeAutoEntry = String(session.accountType) === "GROCERY_EMPLOYEE" && (kind === "SALE" || kind === "EXPENSE");
     if (employeeAutoEntry) {
       if (!dateText) dateText = new Date().toISOString().slice(0, 10);
@@ -90,12 +97,12 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       const existing = await prisma.groceryPurchaseInvoice.findUnique({ where: { companyId_invoiceNumber: { companyId, invoiceNumber: reference } } });
       if (existing) return NextResponse.json({ success: true, alreadyExists: true, data: existing });
     }
-    const fileUrl = await uploadToR2(`grocery/${companyId}/${kind.toLowerCase()}-${nanoid(12)}.${EXTENSIONS[file.type]}`, Buffer.from(await file.arrayBuffer()), file.type);
+    const fileUrl = hasFile ? await uploadToR2(`grocery/${companyId}/${kind.toLowerCase()}-${nanoid(12)}.${EXTENSIONS[file.type]}`, Buffer.from(await file.arrayBuffer()), file.type) : null;
     const record = kind === "PURCHASE" ? await prisma.groceryPurchaseInvoice.create({ data: { companyId, invoiceNumber: reference, date: new Date(dateText), amount, paymentMethod, fileUrl, notes, createdById: session.id } })
       : kind === "EXPENSE" ? await prisma.groceryOperatingExpense.create({ data: { companyId, reference, date: new Date(dateText), amount, paymentMethod, fileUrl, notes, createdById: session.id } })
       : kind === "SALE" ? await prisma.grocerySaleInvoice.create({ data: { companyId, invoiceNumber: reference, date: new Date(dateText), amount, paymentMethod, inventoryCost: 0, fileUrl, notes, createdById: session.id } })
       : kind === "DEPOSIT" ? await prisma.groceryDepositReceipt.create({ data: { companyId, date: new Date(dateText), amount, paymentMethod, fileUrl, notes: reference, createdById: session.id } })
-      : await prisma.groceryBankStatement.create({ data: { companyId, fromDate: fromDateText ? new Date(fromDateText) : null, toDate: toDateText ? new Date(toDateText) : null, fileUrl, createdById: session.id } });
+      : await prisma.groceryBankStatement.create({ data: { companyId, fromDate: fromDateText ? new Date(fromDateText) : null, toDate: toDateText ? new Date(toDateText) : null, fileUrl: fileUrl ?? "", createdById: session.id } });
     try { if (kind !== "STATEMENT") await postRetailEntry({ companyId, userId: session.id, date: new Date(dateText), kind, amount, paymentMethod, refId: record.id }); }
     catch (error) {
       if (kind === "PURCHASE") await prisma.groceryPurchaseInvoice.delete({ where: { id: record.id } });
@@ -105,7 +112,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       else await prisma.groceryBankStatement.delete({ where: { id: record.id } });
       throw error;
     }
-    await prisma.auditLog.create({ data: { userId: session.id, companyId, action: "UPLOAD_GROCERY_DOCUMENT", module: "grocery", resourceId: record.id, resourceType: kind, newValues: { reference, amount, paymentMethod, fileName: file.name } } });
+    await prisma.auditLog.create({ data: { userId: session.id, companyId, action: "UPLOAD_GROCERY_DOCUMENT", module: "grocery", resourceId: record.id, resourceType: kind, newValues: { reference, amount, paymentMethod, fileName: hasFile ? file.name : null } } });
     return NextResponse.json({ success: true, data: record }, { status: 201 });
   } catch (error) {
     if (attemptedPurchaseReference && (error as { code?: string }).code === "P2002") {
