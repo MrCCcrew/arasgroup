@@ -1,0 +1,288 @@
+/**
+ * Company restructure (approved plan, Dec 2026).
+ *
+ *   npx tsx scripts/restructure-companies.ts            -> DRY RUN: changes nothing, writes a report
+ *   npx tsx scripts/restructure-companies.ts --apply    -> applies, then writes the report
+ *
+ * 1. Each ACTIVE main license listed in MAINS that sits inside Al Wadi Al Fiddi becomes its
+ *    own company (same name as the license). The license, its sub-licenses and the employees
+ *    whose license / residency / work permit is on them move with it. ACTIVE sub-licenses
+ *    become branches of the new company. Cancelled sub-licenses move as archive.
+ * 2. Al Wadi's own ACTIVE sub-licenses (under 2026/3886) become branches of Al Wadi, each with
+ *    its activity type; employees on them are assigned to the branch.
+ * 3. The six tailor companies split out earlier are merged back as Al Wadi branches:
+ *    employees move into Al Wadi (a person already in Al Wadi is kept once), license copies
+ *    that duplicate an Al Wadi license are marked cancelled, and the company is deactivated.
+ *    A company that has any accounting or operations data is NOT merged (reported instead).
+ *
+ * Cancelled main licenses stay in Al Wadi untouched (archive). Accounting history is never
+ * moved: old journal entries, salaries and expenses stay in Al Wadi's books.
+ * The script is idempotent: running it again skips what is already done.
+ */
+import fs from "node:fs";
+import path from "node:path";
+import { PrismaClient, type CompanyType, type Prisma } from "@prisma/client";
+import { initializeCompanyChart } from "../lib/accounting/company-chart";
+
+const prisma = new PrismaClient();
+const APPLY = process.argv.includes("--apply");
+const SOURCE_ID = "co-silver-valley";
+const AL_WADI_MAIN = "2026/3886";
+
+const MAINS: { no: string; type: CompanyType }[] = [
+  { no: "2004/4310", type: "GENERAL_TRADING" },      // بيرجن العالمية للتجارة العامة
+  { no: "2005/5619", type: "CLOTHING_RETAIL" },      // فير ليدي
+  { no: "2025/15324", type: "CLOTHING_RETAIL" },     // الطياب سكارف الذهبية
+  { no: "2022/20489", type: "TAILORING" },           // اتيلية غزول اسبيشيل
+  { no: "2010/213", type: "GIFTS_RETAIL" },          // القلعة سبيشل للهدايا
+  { no: "2015/3869", type: "GENERAL_TRADING" },      // المسيلة الأولى للاستيراد والتصدير
+  { no: "2007/5277", type: "GENERAL_TRADING" },      // شهد البحرين
+  { no: "2024/17504", type: "EDUCATION_SERVICES" },  // كيم بيو انفو
+  { no: "2006/5974", type: "TRADING_CONTRACTING" },  // الفا الخصوصية
+  { no: "2010/640", type: "CONTRACTING" },           // جست انتريورز
+  { no: "2022/11136", type: "CONTRACTING" },         // أمواج
+  { no: "2022/12151", type: "CONTRACTING" },         // مباني العالمية
+  { no: "2026/17029", type: "CONTRACTING" },         // مجموعة الهاني الدولية
+  { no: "2025/5619", type: "CONTRACTING" },          // ايبكس كرييتيف
+  { no: "2018/7394", type: "CONTRACTING" },          // الفادي جروب
+];
+
+/** Activity of each Al Wadi sub-license that becomes an Al Wadi branch. */
+const AL_WADI_BRANCH_ACTIVITY: Record<string, CompanyType> = {
+  "2026/3953": "TAILORING",                // خياط الاوحد العربي
+  "2026/3956": "TAILORING",                // خياط الجدي المشتركه
+  "2026/3948": "TAILORING",                // خياط الرجل فينوس
+  "2026/3949": "TAILORING_FABRIC_RETAIL",  // خياط لسيانو لأقمشة الرجال
+  "2026/3954": "TAILORING",                // خياط لسيانو المشتركه
+  "2026/3961": "TAILORING",                // خياط فكره الموضه للسيدات
+  "2026/3962": "BARBER_SALON",             // سي ار سفن لحلاقه الرجال
+  "2026/3955": "BARBER_SALON",             // صالون الوادى الفضى للرجال
+  "2026/3952": "BARBER_SALON",             // صالون الوادى الفضى للرجال
+  "2026/3950": "CLOTHING_RETAIL",          // الديره الكبيره للملابس الجاهزه
+  "2026/6618": "GIFTS_RETAIL",             // روز جولد للهدايا والكماليات
+};
+
+/** Tailor companies split out earlier -> the Al Wadi sub-license they merge back into. */
+const MERGE_BACK: { companyName: string; intoLicense: string }[] = [
+  { companyName: "خياط الاوحد العربي للرجال", intoLicense: "2026/3953" },
+  { companyName: "خياط الجدي المشتركه للرجال", intoLicense: "2026/3956" },
+  { companyName: "خياط الرجل فينوس للرجال", intoLicense: "2026/3948" },
+  { companyName: "خياط لسيانو لأقمشة الرجال", intoLicense: "2026/3949" },
+  { companyName: "خياط لسيانو المشتركه للرجال", intoLicense: "2026/3954" },
+  { companyName: "خياط فكره الموضه للسيدات", intoLicense: "2026/3961" },
+];
+
+const report: string[] = [];
+const warn: string[] = [];
+const log = (s: string) => { report.push(s); console.log(s); };
+const MERGED_NOTE = "[دمج ديسمبر 2026: نسخة مكررة — المرجع في شركة الوادي الفضي]";
+
+type Tx = Prisma.TransactionClient;
+
+/** Employees whose license, residency or work permit is on one of the given licenses. */
+async function employeesOn(tx: Tx, companyId: string, licenseIds: string[]) {
+  if (!licenseIds.length) return [];
+  return tx.employee.findMany({
+    where: { companyId, isDeleted: false, OR: [{ licenseId: { in: licenseIds } }, { residencyLicenseId: { in: licenseIds } }, { workPermitLicenseId: { in: licenseIds } }] },
+    select: { id: true, nameAr: true, civilId: true, clientGeneratedId: true, branchId: true, licenseId: true, residencyLicenseId: true, workPermitLicenseId: true, employmentStatus: true,
+      _count: { select: { salaryItems: true, salaryPayments: true, employeeAdvances: true, expenses: true, assetCustodies: true } }, user: { select: { id: true } } },
+  });
+}
+
+/** Branch name: the license's commercial name, plus its number when that name repeats. */
+function branchName(name: string, no: string, repeated: boolean) {
+  return repeated ? `${name.trim()} (${no})` : name.trim();
+}
+
+async function ensureBranch(tx: Tx, companyId: string, lic: { id: string; licenseNumber: string; commercialNameAr: string; investorId: string | null; branchId: string | null }, name: string, activityType: CompanyType | null) {
+  if (lic.branchId) {
+    const b = await tx.branch.findUnique({ where: { id: lic.branchId }, select: { id: true, companyId: true } });
+    if (b && b.companyId === companyId) {
+      if (APPLY) await tx.branch.update({ where: { id: b.id }, data: { activityType } });
+      return { id: b.id, created: false };
+    }
+  }
+  const linked = await tx.branch.findFirst({ where: { companyId, mainLicenseId: lic.id }, select: { id: true } });
+  if (linked) {
+    if (APPLY) {
+      await tx.branch.update({ where: { id: linked.id }, data: { activityType } });
+      await tx.license.update({ where: { id: lic.id }, data: { branchId: linked.id } });
+    }
+    return { id: linked.id, created: false };
+  }
+  if (!APPLY) return { id: `(new branch: ${name})`, created: true };
+  const b = await tx.branch.create({ data: { companyId, nameAr: name, ownershipType: lic.investorId ? "INVESTOR_BRANCH" : "OWNER_BRANCH", investorId: lic.investorId, mainLicenseId: lic.id, activityType } });
+  await tx.license.update({ where: { id: lic.id }, data: { branchId: b.id } });
+  return { id: b.id, created: true };
+}
+
+async function moveNotifications(tx: Tx, toCompanyId: string, employeeIds: string[], licenseIds: string[]) {
+  if (!APPLY || (!employeeIds.length && !licenseIds.length)) return;
+  await tx.notification.updateMany({ where: { OR: [{ employeeId: { in: employeeIds } }, { licenseId: { in: licenseIds } }] }, data: { companyId: toCompanyId, branchId: null } });
+}
+
+// ---------------------------------------------------------------- 1) mains -> companies
+async function extractMain(source: { id: string; groupId: string }, spec: { no: string; type: CompanyType }) {
+  await prisma.$transaction(async (tx) => {
+    const lic = await tx.license.findFirst({ where: { licenseNumber: spec.no, isMainLicense: true, OR: [{ companyId: source.id }, { company: { mainLicenseNumber: spec.no } }] } });
+    if (!lic) { warn.push(`⚠️ الترخيص ${spec.no} مش موجود — اتخطّى`); return; }
+    if (lic.companyId !== source.id) { log(`✓ ${spec.no} ${lic.commercialNameAr}: اتنقل قبل كده — تخطّي`); return; }
+    if (lic.status !== "ACTIVE") { warn.push(`⚠️ ${spec.no} حالته ${lic.status} مش ساري — اتخطّى`); return; }
+
+    const subs = await tx.license.findMany({ where: { mainLicenseId: lic.id, companyId: source.id }, orderBy: { licenseNumber: "asc" } });
+    const allLicenseIds = [lic.id, ...subs.map((s) => s.id)];
+    const emps = await employeesOn(tx, source.id, allLicenseIds);
+    const name = lic.commercialNameAr.trim();
+
+    log(`\n## ${name} — ترخيص ${spec.no} → شركة جديدة (${spec.type})`);
+    let companyId = "(new company)";
+    if (APPLY) {
+      const created = await tx.company.create({ data: { groupId: source.groupId, nameAr: name, nameEn: lic.commercialNameEn, type: spec.type, ownershipType: lic.investorId ? "INVESTOR_COMPANY" : "OWNER_COMPANY", investorId: lic.investorId, mainLicenseNumber: lic.licenseNumber, unifiedEntityNumber: lic.unifiedEntityNumber, commercialReg: lic.commercialRegNo, isMainLicenseEntity: true } });
+      companyId = created.id;
+      await initializeCompanyChart(tx, companyId, spec.type);
+      if (lic.investorId) await tx.company.update({ where: { id: companyId }, data: { investors: { connect: { id: lic.investorId } } } });
+      await tx.license.update({ where: { id: lic.id }, data: { companyId, branchId: null } });
+      await tx.license.updateMany({ where: { id: { in: subs.map((s) => s.id) } }, data: { companyId, branchId: null } });
+    }
+    const activeSubs = subs.filter((s) => s.status === "ACTIVE");
+    const nameCount = new Map<string, number>();
+    for (const s of activeSubs) nameCount.set(s.commercialNameAr.trim(), (nameCount.get(s.commercialNameAr.trim()) ?? 0) + 1);
+    const branchOfLicense = new Map<string, string>();
+    for (const s of activeSubs) {
+      const bName = branchName(s.commercialNameAr, s.licenseNumber, (nameCount.get(s.commercialNameAr.trim()) ?? 0) > 1);
+      const b = await ensureBranch(tx, companyId, { ...s, branchId: null }, bName, null);
+      branchOfLicense.set(s.id, b.id);
+      log(`- فرع: ${bName} (ترخيص ${s.licenseNumber})`);
+    }
+    for (const s of subs.filter((x) => x.status !== "ACTIVE")) log(`- ترخيص فرعي أرشيف (${s.status}): ${s.licenseNumber} ${s.commercialNameAr}`);
+
+    for (const e of emps) {
+      const branchId = [e.licenseId, e.residencyLicenseId, e.workPermitLicenseId].map((id) => (id ? branchOfLicense.get(id) : undefined)).find(Boolean) ?? null;
+      const history = Object.entries(e._count).filter(([, n]) => n > 0).map(([k, n]) => `${k}:${n}`).join(" ");
+      log(`- موظف: ${e.nameAr}${branchId ? " (على فرع)" : ""}${history ? ` — سجلات قديمة تفضل في دفاتر الوادي الفضي: ${history}` : ""}${e.user ? " — له حساب دخول" : ""}`);
+      if (APPLY) await tx.employee.update({ where: { id: e.id }, data: { companyId, branchId } });
+    }
+    await moveNotifications(tx, companyId, emps.map((e) => e.id), allLicenseIds);
+    log(`= ${subs.length} ترخيص فرعي، ${activeSubs.length} فرع، ${emps.length} موظف`);
+  }, { timeout: 120000, maxWait: 20000 });
+}
+
+// ---------------------------------------------------------------- 2) Al Wadi sub-licenses -> branches
+async function alWadiBranches(source: { id: string }) {
+  const result = new Map<string, string>(); // license number -> branch id
+  await prisma.$transaction(async (tx) => {
+    const main = await tx.license.findFirst({ where: { companyId: source.id, licenseNumber: AL_WADI_MAIN, isMainLicense: true } });
+    if (!main) { warn.push(`⚠️ ترخيص الوادي الفضي الرئيسي ${AL_WADI_MAIN} مش موجود`); return; }
+    const subs = await tx.license.findMany({ where: { companyId: source.id, mainLicenseId: main.id, status: "ACTIVE" }, orderBy: { licenseNumber: "asc" } });
+    const nameCount = new Map<string, number>();
+    for (const s of subs) nameCount.set(s.commercialNameAr.trim(), (nameCount.get(s.commercialNameAr.trim()) ?? 0) + 1);
+    log(`\n## شركة الوادي الفضي — الفروع`);
+    for (const s of subs) {
+      const activity = AL_WADI_BRANCH_ACTIVITY[s.licenseNumber];
+      if (!activity) { warn.push(`⚠️ فرع الوادي الفضي ${s.licenseNumber} ${s.commercialNameAr} مش في قايمة الأنشطة — اتخطّى`); continue; }
+      const bName = branchName(s.commercialNameAr, s.licenseNumber, (nameCount.get(s.commercialNameAr.trim()) ?? 0) > 1);
+      const b = await ensureBranch(tx, source.id, s, bName, activity);
+      result.set(s.licenseNumber, b.id);
+      const emps = await employeesOn(tx, source.id, [s.id]);
+      log(`- فرع ${b.created ? "جديد" : "موجود"}: ${bName} (${activity}) — ${emps.length} موظف`);
+      if (APPLY && emps.length) await tx.employee.updateMany({ where: { id: { in: emps.map((e) => e.id) } }, data: { branchId: b.id } });
+    }
+  }, { timeout: 120000, maxWait: 20000 });
+  return result;
+}
+
+// ---------------------------------------------------------------- 3) tailor companies -> Al Wadi branches
+async function mergeBack(source: { id: string }, branchByLicense: Map<string, string>) {
+  for (const m of MERGE_BACK) {
+    await prisma.$transaction(async (tx) => {
+      const c = await tx.company.findFirst({ where: { nameAr: m.companyName, id: { not: source.id } }, select: { id: true, isActive: true, type: true } });
+      if (!c) { warn.push(`⚠️ شركة "${m.companyName}" مش موجودة — اتخطّت`); return; }
+      log(`\n## دمج "${m.companyName}" → فرع الوادي الفضي (ترخيص ${m.intoLicense})`);
+      if (!c.isActive) { log(`✓ متعطلة قبل كده — تخطّي`); return; }
+      const target = await tx.license.findFirst({ where: { companyId: source.id, licenseNumber: m.intoLicense } });
+      const branchId = branchByLicense.get(m.intoLicense) ?? target?.branchId ?? null;
+      if (!target) { warn.push(`⚠️ ترخيص ${m.intoLicense} مش موجود في الوادي الفضي — "${m.companyName}" اتخطّت`); return; }
+
+      // Safety: never merge a company that already has accounting or operations data.
+      const [journals, sales, purchases, expensesRetail, expenses, salaryBatches, projects, portalUsers] = await Promise.all([
+        tx.journalEntry.count({ where: { companyId: c.id, isDeleted: false } }),
+        tx.grocerySaleInvoice.count({ where: { companyId: c.id } }),
+        tx.groceryPurchaseInvoice.count({ where: { companyId: c.id } }),
+        tx.groceryOperatingExpense.count({ where: { companyId: c.id } }),
+        tx.expense.count({ where: { companyId: c.id, isDeleted: false } }),
+        tx.salaryBatch.count({ where: { companyId: c.id } }),
+        tx.constructionProject.count({ where: { companyId: c.id } }),
+        tx.userRole.count({ where: { companyId: c.id } }),
+      ]);
+      const data = { journals, sales, purchases, expensesRetail, expenses, salaryBatches, projects, portalUsers };
+      if (Object.values(data).some((n) => n > 0)) { warn.push(`⛔ "${m.companyName}" فيها بيانات ${JSON.stringify(data)} — مش هتتدمج، محتاجة قرار منك`); return; }
+
+      const alWadiLicenses = await tx.license.findMany({ where: { companyId: source.id }, select: { id: true, licenseNumber: true } });
+      const alWadiByNo = new Map(alWadiLicenses.map((l) => [l.licenseNumber, l.id]));
+      const ownLicenses = await tx.license.findMany({ where: { companyId: c.id } });
+      const licenseMap = new Map<string, string>(); // company license id -> Al Wadi license id
+      for (const l of ownLicenses) {
+        const same = alWadiByNo.get(l.licenseNumber);
+        if (same) {
+          licenseMap.set(l.id, same);
+          log(`- ترخيص ${l.licenseNumber}: مكرر من ترخيص الوادي الفضي → يتعلّم ملغي في الشركة القديمة`);
+          if (APPLY) await tx.license.update({ where: { id: l.id }, data: { status: "CANCELLED", notes: [l.notes, MERGED_NOTE].filter(Boolean).join(" ") } });
+        } else {
+          licenseMap.set(l.id, l.id);
+          log(`- ترخيص ${l.licenseNumber} ${l.commercialNameAr}: مختلف → يتنقل للوادي الفضي كترخيص فرعي على نفس الفرع`);
+          if (APPLY) await tx.license.update({ where: { id: l.id }, data: { companyId: source.id, isMainLicense: false, mainLicenseId: target.mainLicenseId ?? target.id, branchId } });
+        }
+      }
+
+      const emps = await tx.employee.findMany({ where: { companyId: c.id, isDeleted: false }, select: { id: true, nameAr: true, civilId: true, clientGeneratedId: true, licenseId: true, residencyLicenseId: true, workPermitLicenseId: true, isActive: true, notes: true } });
+      const civilIds = emps.map((e) => e.civilId).filter((x): x is string => !!x);
+      const existing = civilIds.length ? await tx.employee.findMany({ where: { companyId: source.id, civilId: { in: civilIds } }, select: { civilId: true, isDeleted: true } }) : [];
+      const inAlWadi = new Set(existing.map((e) => e.civilId));
+      const mapLic = (id: string | null) => (id ? licenseMap.get(id) ?? id : null);
+      let moved = 0, dup = 0;
+      for (const e of emps) {
+        if (e.civilId && inAlWadi.has(e.civilId)) {
+          dup++;
+          log(`- موظف مكرر (موجود في الوادي الفضي بنفس الرقم المدني): ${e.nameAr} → السجل المكرر يتوقف`);
+          if (APPLY) await tx.employee.update({ where: { id: e.id }, data: { isActive: false, notes: [e.notes, MERGED_NOTE].filter(Boolean).join(" ") } });
+          continue;
+        }
+        if (e.clientGeneratedId && await tx.employee.findFirst({ where: { companyId: source.id, clientGeneratedId: e.clientGeneratedId }, select: { id: true } })) {
+          warn.push(`⚠️ ${e.nameAr}: clientGeneratedId متكرر في الوادي الفضي — اتخطّى`); continue;
+        }
+        moved++;
+        log(`- موظف يتنقل للوادي الفضي على الفرع: ${e.nameAr}`);
+        if (APPLY) await tx.employee.update({ where: { id: e.id }, data: { companyId: source.id, branchId: branchId?.startsWith("(") ? null : branchId, licenseId: mapLic(e.licenseId), residencyLicenseId: mapLic(e.residencyLicenseId), workPermitLicenseId: mapLic(e.workPermitLicenseId) } });
+      }
+      if (APPLY) {
+        await moveNotifications(tx, source.id, emps.map((e) => e.id), []);
+        await tx.company.update({ where: { id: c.id }, data: { isActive: false } });
+      }
+      log(`= ${moved} موظف اتنقل، ${dup} مكرر، والشركة تتعطّل`);
+    }, { timeout: 120000, maxWait: 20000 });
+  }
+}
+
+async function main() {
+  const dbName = (process.env.DATABASE_URL ?? "").split("/").pop()?.split("?")[0] ?? "?";
+  log(`# تقرير إعادة تنظيم الشركات — ${APPLY ? "تنفيذ" : "تجربة (من غير أي تعديل)"}`);
+  log(`قاعدة البيانات: ${dbName} — ${new Date().toISOString()}`);
+  if (APPLY && process.env.RESTRUCTURE_CONFIRM !== dbName) throw new Error(`Safety stop: set RESTRUCTURE_CONFIRM=${dbName} to apply on this database`);
+  const source = await prisma.company.findUnique({ where: { id: SOURCE_ID }, select: { id: true, groupId: true, nameAr: true } });
+  if (!source) throw new Error("Al Wadi company not found");
+
+  for (const spec of MAINS) await extractMain(source, spec);
+  const branches = await alWadiBranches(source);
+  await mergeBack(source, branches);
+
+  log(`\n## تنبيهات`);
+  if (!warn.length) log("مفيش");
+  for (const w of warn) log(w);
+  const out = path.join("scripts", "out");
+  fs.mkdirSync(out, { recursive: true });
+  const file = path.join(out, `restructure-${APPLY ? "applied" : "dry-run"}.md`);
+  fs.writeFileSync(file, report.join("\n"));
+  console.log(`\nREPORT: ${file}`);
+}
+
+main().catch((e) => { console.error("FAILED:", e instanceof Error ? e.message : e); process.exitCode = 1; }).finally(() => prisma.$disconnect());

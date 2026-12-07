@@ -738,6 +738,8 @@ model Branch {
   phone               String?
   isActive            Boolean       @default(true)
   sortOrder           Int           @default(0)
+  /// Activity of this branch when it differs from the company (e.g. a salon branch inside a trading company).
+  activityType        CompanyType?
 
   company                       Company                        @relation(fields: [companyId], references: [id], onDelete: Restrict)
   investor                      Investor?                      @relation("InvestorOwnedBranches", fields: [investorId], references: [id], onDelete: SetNull)
