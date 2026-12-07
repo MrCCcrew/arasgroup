@@ -23,6 +23,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { PrismaClient, type CompanyType, type Prisma } from "@prisma/client";
 import { initializeCompanyChart } from "../lib/accounting/company-chart";
+import { RETAIL_ACTIVITY_TYPES } from "../lib/retail/activity";
 
 const prisma = new PrismaClient();
 const APPLY = process.argv.includes("--apply");
@@ -290,6 +291,32 @@ async function mergeBack(source: { id: string }, branchByLicense: Map<string, st
 }
 
 
+
+// ---------------------------------------------------------------- 3b) every retail company: active sub-licenses -> branches
+/** Retail companies outside Al Wadi (e.g. the grocery companies) get a branch for each active
+ * sub-license, with the company's own activity, so their sales can be recorded per branch. */
+async function retailCompanyBranches(source: { id: string }) {
+  const companies = await prisma.company.findMany({ where: { isActive: true, id: { not: source.id }, type: { in: [...RETAIL_ACTIVITY_TYPES] } }, select: { id: true, nameAr: true }, orderBy: { nameAr: "asc" } });
+  log(`\n## فروع شركات المحلات`);
+  for (const c of companies) {
+    await prisma.$transaction(async (tx) => {
+      const subs = await tx.license.findMany({ where: { companyId: c.id, isMainLicense: false, status: "ACTIVE" }, orderBy: { licenseNumber: "asc" } });
+      if (!subs.length) return;
+      const nameCount = new Map<string, number>();
+      for (const sub of subs) nameCount.set(sub.commercialNameAr.trim(), (nameCount.get(sub.commercialNameAr.trim()) ?? 0) + 1);
+      const lines: string[] = [];
+      for (const sub of subs) {
+        const bName = branchName(sub.commercialNameAr, sub.licenseNumber, (nameCount.get(sub.commercialNameAr.trim()) ?? 0) > 1);
+        const b = await ensureBranch(tx, c.id, sub, bName, null);
+        const emps = await employeesOn(tx, c.id, [sub.id]);
+        if (APPLY && emps.length && !b.id.startsWith("(")) await tx.employee.updateMany({ where: { id: { in: emps.map((e) => e.id) } }, data: { branchId: b.id } });
+        lines.push(`  - ${b.created ? "فرع جديد" : "فرع موجود"}: ${bName} — ${emps.length} موظف`);
+      }
+      log(`- ${c.nameAr}:\n${lines.join("\n")}`);
+    }, { timeout: 120000, maxWait: 20000 });
+  }
+}
+
 // ---------------------------------------------------------------- 4) attachments and linked records follow their owner
 /**
  * Attachments are shown per company: an employee's files only when the attachment's company
@@ -365,6 +392,7 @@ async function main() {
   for (const spec of MAINS) await extractMain(source, spec);
   const branches = await alWadiBranches(source);
   await mergeBack(source, branches);
+  await retailCompanyBranches(source);
   await reconcileAttachments();
 
   log(`\n## تنبيهات`);
