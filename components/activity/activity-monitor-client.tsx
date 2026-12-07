@@ -207,20 +207,11 @@ export function ActivityMonitorClient({ users }: { users: User[] }) {
               onChange={(e) => setSelectedUserId(e.target.value)}
             >
               <option value="">اختر موظف</option>
-              <optgroup label="إدارة المجموعة">
-                {users.filter((user) => user.kind !== "COMPANY").map((user) => (
-                  <option key={user.id} value={user.id}>
-                    {user.nameAr}
-                  </option>
-                ))}
-              </optgroup>
-              <optgroup label="حسابات الشركات والفروع">
-                {users.filter((user) => user.kind === "COMPANY").map((user) => (
-                  <option key={user.id} value={user.id}>
-                    {user.nameAr}{user.companyName ? ` — ${user.companyName}` : ""}
-                  </option>
-                ))}
-              </optgroup>
+              {users.map((user) => (
+                <option key={user.id} value={user.id}>
+                  {user.nameAr}
+                </option>
+              ))}
             </select>
           </div>
 

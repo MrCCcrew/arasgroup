@@ -25,9 +25,9 @@ export default async function ActivityMonitorPage() {
     );
   }
 
-  // Get all active users
+  // موظفين إدارة المجموعة النشطين فقط: الحساب مفعّل وعنده سجل نشاط فعلاً
   const rawUsers = await prisma.user.findMany({
-    where: { isActive: true },
+    where: { isActive: true, activityLogs: { some: {} } },
     select: {
       id: true,
       nameAr: true,
@@ -42,12 +42,13 @@ export default async function ActivityMonitorPage() {
     },
     orderBy: { nameAr: "asc" },
   });
-  // Group management staff and company/branch accounts separately in the picker.
-  const users = rawUsers.map(({ accountType, roles, isSuperAdmin, hasGlobalGroupAccess, groupAccess, companyAccess, ...u }) => ({
-    ...u,
-    kind: accountKind({ accountType, roles, isSuperAdmin, hasGlobalGroupAccess, groupAccess, companyAccess }),
-    companyName: roles.find((r) => r.company)?.company?.nameAr ?? companyAccess[0]?.company.nameAr ?? null,
-  }));
+  const users = rawUsers
+    .map(({ accountType, roles, isSuperAdmin, hasGlobalGroupAccess, groupAccess, companyAccess, ...u }) => ({
+      ...u,
+      kind: accountKind({ accountType, roles, isSuperAdmin, hasGlobalGroupAccess, groupAccess, companyAccess }),
+      companyName: roles.find((r) => r.company)?.company?.nameAr ?? companyAccess[0]?.company.nameAr ?? null,
+    }))
+    .filter((u) => u.kind === "MANAGEMENT");
 
   return (
     <div>
