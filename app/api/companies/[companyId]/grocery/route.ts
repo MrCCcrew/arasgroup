@@ -57,20 +57,24 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const opening = Number(openingInventory?.amount ?? 0);
   // Old credit supplier invoices represent payables that already belong to
   // opening inventory. They must not add to stock for a second time.
-  const purchaseValue = purchases
-    .filter((row) => !row.isOpeningInventoryInvoice)
-    .reduce((sum, row) => sum + Number(row.amount), 0);
-  const openingCreditPayables = purchases
-    .filter((row) => row.isOpeningInventoryInvoice)
-    .reduce((sum, row) => sum + Number(row.outstandingAmount), 0);
-  const salesValue = sales.reduce((sum, row) => sum + Number(row.amount), 0);
+  // Totals come from the database, not from the latest rows shown on screen (the lists are
+  // capped at 50/100 rows, so summing them understated every busy shop).
+  const [purchaseAgg, openingAgg, salesAgg, expenseAgg] = await Promise.all([
+    prisma.groceryPurchaseInvoice.aggregate({ where: { ...scope, isOpeningInventoryInvoice: false }, _sum: { amount: true } }),
+    prisma.groceryPurchaseInvoice.aggregate({ where: { ...scope, isOpeningInventoryInvoice: true }, _sum: { outstandingAmount: true } }),
+    prisma.grocerySaleInvoice.aggregate({ where: scope, _sum: { amount: true } }),
+    prisma.groceryOperatingExpense.aggregate({ where: scope, _sum: { amount: true } }),
+  ]);
+  const purchaseValue = Number(purchaseAgg._sum.amount ?? 0);
+  const openingCreditPayables = Number(openingAgg._sum.outstandingAmount ?? 0);
+  const salesValue = Number(salesAgg._sum.amount ?? 0);
   // Sales are entered as totals, not item costs. A configured gross margin is
   // an estimate from the most recent stock count only; it never posts a COGS
   // journal entry. The final cost remains determined by periodic inventory.
   const averageGrossMarginPercent = company.retailAverageGrossMargin === null ? null : Number(company.retailAverageGrossMargin);
   const estimatedCostOfSales = averageGrossMarginPercent === null ? null : salesValue * (1 - averageGrossMarginPercent / 100);
   const costOfSales = estimatedCostOfSales;
-  const expenseValue = expenses.reduce((sum, row) => sum + Number(row.amount), 0);
+  const expenseValue = Number(expenseAgg._sum.amount ?? 0);
   return NextResponse.json({ success: true, data: { companyType: branchId ? branches.find((b) => b.id === branchId)!.activityType : company.type, branchId, branches: await branchSummaries(companyId, branches), openingInventory: branchId ? null : openingInventory, purchases, expenses, products, sales, deposits, devices, statements, summary: { opening, purchaseValue, openingCreditPayables, salesValue, costOfSales, estimatedCostOfSales, averageGrossMarginPercent, averageMarginAsOf: company.retailAverageMarginAsOf, expenseValue, inventoryValue: opening + purchaseValue } } });
 }
 
