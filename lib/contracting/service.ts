@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db";
 import { claimAmounts, contractBalances, money, movementLines } from "./calculations";
 import { inputSchema } from "./input";
 import type { z } from "zod";
+import { CONTRACTING_TYPES, isContractingType } from "@/lib/companies/company-types";
 
 type Input = z.infer<typeof inputSchema>;
 type Tx = Prisma.TransactionClient;
@@ -37,7 +38,7 @@ export async function saveConstruction(companyId: string, userId: string, input:
   return prisma.$transaction(async tx => {
     // One company lock covers contract limits, duplicate approval and numbering.
     await tx.$queryRaw`SELECT id FROM companies WHERE id = ${companyId} FOR UPDATE`;
-    const company = await tx.company.findFirst({ where: { id: companyId, type: "CONTRACTING", isActive: true }, select: { id: true } });
+    const company = await tx.company.findFirst({ where: { id: companyId, type: { in: [...CONTRACTING_TYPES] }, isActive: true }, select: { id: true } });
     if (!company) throw new Error("هذه العملية متاحة لشركات المقاولات فقط");
     let result: { id: string };
     if (input.action === "project") {

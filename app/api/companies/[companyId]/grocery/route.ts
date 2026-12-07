@@ -5,7 +5,7 @@ import { assertCompanyAccess, assertPermission, requireRequestSession } from "@/
 import { createJournalEntry, getCurrentFiscalYear, postJournalEntry } from "@/lib/accounting/journal-engine";
 import { initializeCompanyChart } from "@/lib/accounting/company-chart";
 
-const retailTypes = ["GROCERY", "CLOTHING_RETAIL", "FABRIC_RETAIL", "TAILORING_FABRIC_RETAIL", "TAILORING", "TOBACCO_SHISHA", "MOBILE_REPAIR_ACCESSORIES", "BARBER_SALON"] as const;
+const retailTypes = ["GROCERY", "CLOTHING_RETAIL", "FABRIC_RETAIL", "TAILORING_FABRIC_RETAIL", "TAILORING", "TOBACCO_SHISHA", "MOBILE_REPAIR_ACCESSORIES", "BARBER_SALON", "GIFTS_RETAIL"] as const;
 
 async function access(request: NextRequest, companyId: string, action: "VIEW" | "CREATE") {
   const session = await requireRequestSession(request);
@@ -63,6 +63,7 @@ function inventoryAccountCode(type: string) {
   if (type === "TAILORING") return "1063";
   if (type === "TOBACCO_SHISHA") return "1066";
   if (type === "MOBILE_REPAIR_ACCESSORIES") return "1067";
+  if (type === "GIFTS_RETAIL") return "1069";
   return "1060";
 }
 

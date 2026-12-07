@@ -6,6 +6,7 @@ import { inputSchema } from "@/lib/contracting/input";
 import { saveConstruction } from "@/lib/contracting/service";
 import { contractBalances, money } from "@/lib/contracting/calculations";
 import { journalMonthRange, journalPage } from "@/lib/accounting/journal-list";
+import { CONTRACTING_TYPES, isContractingType } from "@/lib/companies/company-types";
 type Props = { params: Promise<{ companyId: string }> };
 async function access(request: NextRequest, companyId: string, action: Action = "VIEW") {
   const session = await requireRequestSession(request);
@@ -13,7 +14,7 @@ async function access(request: NextRequest, companyId: string, action: Action = 
   const denied = assertCompanyAccess(session, companyId);
   if (denied) return denied;
   if (!(hasPermission(session, "ACCOUNTING", action, { companyId }) || (action !== "APPROVE" && hasPermission(session, "CONTRACTING", action, { companyId })))) return NextResponse.json({ success: false, error: "غير مصرح" }, { status: 403 });
-  if (!await prisma.company.findFirst({ where: { id: companyId, type: "CONTRACTING", isActive: true }, select: { id: true } })) return NextResponse.json({ success: false, error: "الشركة ليست شركة مقاولات" }, { status: 404 });
+  if (!await prisma.company.findFirst({ where: { id: companyId, type: { in: [...CONTRACTING_TYPES] }, isActive: true }, select: { id: true } })) return NextResponse.json({ success: false, error: "الشركة ليست شركة مقاولات" }, { status: 404 });
   return session;
 }
 export async function GET(request: NextRequest, { params }: Props) {

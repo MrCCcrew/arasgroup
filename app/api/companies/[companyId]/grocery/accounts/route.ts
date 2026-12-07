@@ -10,7 +10,7 @@ async function access(request: NextRequest, companyId: string) {
   const session = await requireRequestSession(request); if (session instanceof NextResponse) return session;
   const companyError = assertCompanyAccess(session, companyId); if (companyError) return companyError;
   if (!hasPermission(session, "GROCERY", "UPDATE", { companyId })) return NextResponse.json({ success: false, error: "You are not authorized to manage grocery employee accounts" }, { status: 403 });
-  const company = await prisma.company.findFirst({ where: { id: companyId, type: { in: ["GROCERY", "CLOTHING_RETAIL", "FABRIC_RETAIL", "TAILORING_FABRIC_RETAIL", "TAILORING", "TOBACCO_SHISHA", "MOBILE_REPAIR_ACCESSORIES", "BARBER_SALON"] }, isActive: true }, select: { id: true } });
+  const company = await prisma.company.findFirst({ where: { id: companyId, type: { in: ["GROCERY", "CLOTHING_RETAIL", "FABRIC_RETAIL", "TAILORING_FABRIC_RETAIL", "TAILORING", "TOBACCO_SHISHA", "MOBILE_REPAIR_ACCESSORIES", "BARBER_SALON", "GIFTS_RETAIL"] }, isActive: true }, select: { id: true } });
   return company ? session : NextResponse.json({ success: false, error: "Grocery operations are not enabled for this company" }, { status: 404 });
 }
 export async function GET(request: NextRequest, { params }: { params: Promise<{ companyId: string }> }) {

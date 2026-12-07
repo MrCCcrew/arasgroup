@@ -4,13 +4,14 @@ import { getSession } from "@/lib/auth/session";
 import { canAccessCompany, hasPermission } from "@/lib/auth/permissions";
 import { getLocale } from "@/lib/i18n";
 import { FinancePrintToolbar } from "@/components/finance/print-toolbar";
+import { CONTRACTING_TYPES, isContractingType } from "@/lib/companies/company-types";
 
 export default async function ConstructionDocumentPrint({ params }: { params: Promise<{ companyId: string; documentId: string }> }) {
   const { companyId, documentId } = await params;
   const session = await getSession();
   if (!session) redirect("/login");
   if (!canAccessCompany(session, companyId) || !(hasPermission(session, "ACCOUNTING", "VIEW", { companyId }) || hasPermission(session, "CONTRACTING", "VIEW", { companyId }))) notFound();
-  const row = await prisma.constructionDocument.findFirst({ where: { id: documentId, project: { companyId, company: { type: "CONTRACTING" } } }, include: { project: { include: { company: { select: { nameAr: true, nameEn: true, logoUrl: true } } } }, contract: true, journalEntry: { select: { number: true, status: true, isDeleted: true, isReversed: true } } } });
+  const row = await prisma.constructionDocument.findFirst({ where: { id: documentId, project: { companyId, company: { type: { in: [...CONTRACTING_TYPES] } } } }, include: { project: { include: { company: { select: { nameAr: true, nameEn: true, logoUrl: true } } } }, contract: true, journalEntry: { select: { number: true, status: true, isDeleted: true, isReversed: true } } } });
   if (!row) notFound();
   const en = (await getLocale()) === "en";
   const t = (ar: string, english: string) => en ? english : ar;

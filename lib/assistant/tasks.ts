@@ -21,7 +21,7 @@ export interface AssistantTask {
 }
 
 const DAY = 24 * 60 * 60 * 1000;
-const RETAIL_TYPES = ["GROCERY", "CLOTHING_RETAIL", "FABRIC_RETAIL", "TAILORING_FABRIC_RETAIL", "TAILORING", "TOBACCO_SHISHA", "MOBILE_REPAIR_ACCESSORIES", "BARBER_SALON"];
+const RETAIL_TYPES = ["GROCERY", "CLOTHING_RETAIL", "FABRIC_RETAIL", "TAILORING_FABRIC_RETAIL", "TAILORING", "TOBACCO_SHISHA", "MOBILE_REPAIR_ACCESSORIES", "BARBER_SALON", "GIFTS_RETAIL"];
 const MONTHS_AR = ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"];
 
 type CountRow = { companyId: string; _count: { _all: number } };
@@ -57,7 +57,7 @@ export async function getAssistantTasks(session: SessionUser, focusCompanyId?: s
   const incidentIds = ids((c) => can(c.id, "VEHICLES", "DELIVERY_OPERATIONS"));
   const licenseIds = ids((c) => can(c.id, "LICENSES", "ADMINISTRATIVE_AFFAIRS"));
   const vehicleIds = ids((c) => can(c.id, "VEHICLES", "ADMINISTRATIVE_AFFAIRS"));
-  const claimIds = ids((c) => ["GENERAL_TRADING", "TRADING"].includes(c.type) && can(c.id, "INVESTOR_CLAIMS"));
+  const claimIds = ids((c) => ["GENERAL_TRADING", "TRADING", "TRADING_CONTRACTING"].includes(c.type) && can(c.id, "INVESTOR_CLAIMS"));
   const talabatIds = ids((c) => c.type === "DELIVERY" && can(c.id, "DELIVERY_OPERATIONS", "DELIVERY_REPORTS"));
   const carWashIds = ids((c) => c.type === "CAR_WASH" && can(c.id, "CAR_WASH_OPERATIONS"));
   const approverIds = new Set<string>(accIds.filter((id: string) => hasPermission(session, "ACCOUNTING", "APPROVE", { companyId: id })));

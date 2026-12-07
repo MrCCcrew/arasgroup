@@ -5,6 +5,7 @@ import { prisma } from "@/lib/db";
 import { invalidateSessionCache } from "@/lib/auth/session";
 import { assertCompanyAccess, requireRequestSession } from "@/lib/auth/access";
 import { hasPermission } from "@/lib/auth/permissions";
+import { CONTRACTING_TYPES, isContractingType } from "@/lib/companies/company-types";
 
 const updateSchema = z.object({ isActive: z.boolean().optional(), password: z.string().min(8, "كلمة المرور يجب ألا تقل عن 8 أحرف").optional() }).refine(value => value.isActive !== undefined || value.password, "لم يتم تحديد تعديل");
 
@@ -14,7 +15,7 @@ async function access(request: NextRequest, companyId: string) {
   const companyError = assertCompanyAccess(session, companyId);
   if (companyError) return companyError;
   if (!(hasPermission(session, "CONTRACTING", "UPDATE", { companyId }) || hasPermission(session, "ACCOUNTING", "UPDATE", { companyId }))) return NextResponse.json({ success: false, error: "غير مصرح بإدارة حسابات موظفي الموقع" }, { status: 403 });
-  const company = await prisma.company.findFirst({ where: { id: companyId, type: "CONTRACTING", isActive: true }, select: { id: true } });
+  const company = await prisma.company.findFirst({ where: { id: companyId, type: { in: [...CONTRACTING_TYPES] }, isActive: true }, select: { id: true } });
   return company ? session : NextResponse.json({ success: false, error: "هذه الخدمة متاحة لشركات المقاولات فقط" }, { status: 404 });
 }
 

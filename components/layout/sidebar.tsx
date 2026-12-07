@@ -43,6 +43,7 @@ import { cn } from "@/lib/utils";
 import { getVisibleModules, hasPermission, type Module } from "@/lib/auth/permissions";
 import type { SessionUser } from "@/lib/types";
 import { useLocale } from "@/components/providers/locale-provider";
+import { CONTRACTING_TYPES, isContractingType } from "@/lib/companies/company-types";
 
 interface CompanyNavContext {
   id: string;
@@ -306,7 +307,7 @@ export function Sidebar({ userName, session, companies }: SidebarProps) {
     if (!mounted || !currentCompany) return filterGroupNav(session, GROUP_NAV);
     if (currentCompany.type === "OWNER_MANAGED") return buildOwnerManagedNav(`/dashboard/companies/${currentCompany.id}`);
     const items = filterCompanyNav(session, currentCompany, buildCompanyNav(`/dashboard/companies/${currentCompany.id}`));
-    if (currentCompany.type === "CONTRACTING" && (hasPermission(session, "CONTRACTING", "VIEW", { companyId: currentCompany.id }) || hasPermission(session, "ACCOUNTING", "VIEW", { companyId: currentCompany.id }) || hasPermission(session, "CONTRACTING_SUBMISSIONS", "VIEW", { companyId: currentCompany.id }))) {
+    if (isContractingType(currentCompany.type) && (hasPermission(session, "CONTRACTING", "VIEW", { companyId: currentCompany.id }) || hasPermission(session, "ACCOUNTING", "VIEW", { companyId: currentCompany.id }) || hasPermission(session, "CONTRACTING_SUBMISSIONS", "VIEW", { companyId: currentCompany.id }))) {
       items.splice(1, 0, {
         href: `/dashboard/companies/${currentCompany.id}/contracting`, labelKey: "nav.contracting", icon: <Building2 size={16} />, iconColor: "orange",
         children: [

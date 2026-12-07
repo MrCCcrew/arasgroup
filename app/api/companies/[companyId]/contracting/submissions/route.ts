@@ -3,6 +3,7 @@ import { nanoid } from "nanoid";
 import { prisma } from "@/lib/db";
 import { uploadToR2 } from "@/lib/storage/r2";
 import { assertCompanyAccess, assertPermission, requireRequestSession } from "@/lib/auth/access";
+import { CONTRACTING_TYPES, isContractingType } from "@/lib/companies/company-types";
 
 const allowedTypes: Record<string, string> = {
   "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "application/pdf": "pdf",
@@ -16,7 +17,7 @@ async function access(request: NextRequest, companyId: string, action: "VIEW" | 
   if (companyError) return companyError;
   const permissionError = assertPermission(session, "CONTRACTING_SUBMISSIONS", action, { companyId });
   if (permissionError) return permissionError;
-  const company = await prisma.company.findFirst({ where: { id: companyId, type: "CONTRACTING", isActive: true }, select: { id: true } });
+  const company = await prisma.company.findFirst({ where: { id: companyId, type: { in: [...CONTRACTING_TYPES] }, isActive: true }, select: { id: true } });
   return company ? session : NextResponse.json({ success: false, error: "هذه الخدمة متاحة لشركات المقاولات فقط" }, { status: 404 });
 }
 

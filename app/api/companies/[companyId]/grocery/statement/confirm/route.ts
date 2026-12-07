@@ -6,11 +6,11 @@ import { takePreview } from "@/lib/owner-management/preview-store";
 import { uploadToR2 } from "@/lib/storage/r2";
 import { createJournalEntry, getCurrentFiscalYear, postJournalEntry } from "@/lib/accounting/journal-engine";
 
-const retailTypes = ["GROCERY", "CLOTHING_RETAIL", "FABRIC_RETAIL", "TAILORING_FABRIC_RETAIL", "TAILORING", "TOBACCO_SHISHA", "MOBILE_REPAIR_ACCESSORIES", "BARBER_SALON"] as const;
+const retailTypes = ["GROCERY", "CLOTHING_RETAIL", "FABRIC_RETAIL", "TAILORING_FABRIC_RETAIL", "TAILORING", "TOBACCO_SHISHA", "MOBILE_REPAIR_ACCESSORIES", "BARBER_SALON", "GIFTS_RETAIL"] as const;
 export const runtime = "nodejs";
 async function postKnetRevenue(companyId: string, userId: string, refId: string, date: Date, amount: number) {
   const company = await prisma.company.findUniqueOrThrow({ where: { id: companyId }, select: { type: true } });
-  const revenue = company.type === "CLOTHING_RETAIL" ? "4053" : ["FABRIC_RETAIL", "TAILORING_FABRIC_RETAIL"].includes(company.type) ? "4054" : company.type === "TAILORING" ? "4055" : company.type === "TOBACCO_SHISHA" ? "4056" : company.type === "MOBILE_REPAIR_ACCESSORIES" ? "4057" : company.type === "BARBER_SALON" ? "4058" : "4050";
+  const revenue = company.type === "CLOTHING_RETAIL" ? "4053" : ["FABRIC_RETAIL", "TAILORING_FABRIC_RETAIL"].includes(company.type) ? "4054" : company.type === "TAILORING" ? "4055" : company.type === "TOBACCO_SHISHA" ? "4056" : company.type === "MOBILE_REPAIR_ACCESSORIES" ? "4057" : company.type === "BARBER_SALON" ? "4058" : company.type === "GIFTS_RETAIL" ? "4059" : "4050";
   const accounts = await prisma.chartOfAccount.findMany({ where: { companyId, code: { in: ["1020", revenue] } }, select: { id: true, code: true } });
   const ids = new Map(accounts.map((a) => [a.code, a.id]));
   if (!ids.get("1020") || !ids.get(revenue)) throw new Error("Required KNET or revenue account is missing");

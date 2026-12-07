@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireRequestSession } from "@/lib/auth/access";
 import { initializeCompanyChart } from "@/lib/accounting/company-chart";
+import { CONTRACTING_TYPES, isContractingType } from "@/lib/companies/company-types";
 
 interface Props {
   params: Promise<{ companyId: string }>;
@@ -55,7 +56,7 @@ export async function PATCH(request: NextRequest, { params }: Props) {
 
     const company = await prisma.$transaction(async tx => {
       await tx.$queryRaw`SELECT id FROM companies WHERE id = ${companyId} FOR UPDATE`;
-      if (type && type !== "CONTRACTING" && await tx.constructionProject.count({ where: { companyId } })) {
+      if (type && !isContractingType(type) && await tx.constructionProject.count({ where: { companyId } })) {
         throw new Error("لا يمكن تغيير نشاط شركة لها مشروعات مقاولات مسجلة");
       }
       const updated = await tx.company.update({
@@ -74,7 +75,7 @@ export async function PATCH(request: NextRequest, { params }: Props) {
       },
       include: { group: true },
       });
-      if (["CONTRACTING", "GROCERY", "CLOTHING_RETAIL", "TAILORING", "FABRIC_RETAIL", "TAILORING_FABRIC_RETAIL", "TOBACCO_SHISHA", "MOBILE_REPAIR_ACCESSORIES", "BARBER_SALON"].includes(type)) {
+      if (["CONTRACTING", "TRADING_CONTRACTING", "GROCERY", "CLOTHING_RETAIL", "TAILORING", "FABRIC_RETAIL", "TAILORING_FABRIC_RETAIL", "TOBACCO_SHISHA", "MOBILE_REPAIR_ACCESSORIES", "BARBER_SALON", "GIFTS_RETAIL"].includes(type)) {
         await initializeCompanyChart(tx, companyId, type);
       }
       return updated;

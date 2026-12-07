@@ -4,6 +4,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { assertCompanyAccess, requireRequestSession } from "@/lib/auth/access";
 import { hasPermission } from "@/lib/auth/permissions";
+import { CONTRACTING_TYPES, isContractingType } from "@/lib/companies/company-types";
 
 const inputSchema = z.object({
   nameAr: z.string().trim().min(2, "اكتب اسم الموظف"),
@@ -20,7 +21,7 @@ async function access(request: NextRequest, companyId: string) {
   if (companyError) return companyError;
   const canManage = hasPermission(session, "CONTRACTING", "UPDATE", { companyId }) || hasPermission(session, "ACCOUNTING", "UPDATE", { companyId });
   if (!canManage) return NextResponse.json({ success: false, error: "غير مصرح بإدارة حسابات موظفي الموقع" }, { status: 403 });
-  const company = await prisma.company.findFirst({ where: { id: companyId, type: "CONTRACTING", isActive: true }, select: { id: true } });
+  const company = await prisma.company.findFirst({ where: { id: companyId, type: { in: [...CONTRACTING_TYPES] }, isActive: true }, select: { id: true } });
   return company ? session : NextResponse.json({ success: false, error: "هذه الخدمة متاحة لشركات المقاولات فقط" }, { status: 404 });
 }
 

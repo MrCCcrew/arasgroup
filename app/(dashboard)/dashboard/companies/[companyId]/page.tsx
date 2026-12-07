@@ -25,6 +25,7 @@ import { CompanyLogoUpload } from "@/components/company/CompanyLogoUpload";
 import { daysUntilExpiry, formatDate, formatKWD } from "@/lib/utils";
 import { getUiStyle } from "@/lib/ui-style";
 import { companyAvatarClasses } from "@/components/modern/company-meta";
+import { CONTRACTING_TYPES, isContractingType } from "@/lib/companies/company-types";
 
 interface Props {
   params: Promise<{ companyId: string }>;
@@ -183,7 +184,7 @@ export default async function CompanyDashboardPage({ params }: Props) {
 
   const isDelivery = company.type === "DELIVERY";
   const isCarWash = company.type === "CAR_WASH";
-  const isTrading = company.type === "TRADING" || company.type === "GENERAL_TRADING";
+  const isTrading = company.type === "TRADING" || company.type === "GENERAL_TRADING" || company.type === "TRADING_CONTRACTING";
   const companyName = locale === "en" ? company.nameEn ?? company.nameAr : company.nameAr;
   const canViewAccounting = session.isSuperAdmin || hasPermission(session, "ACCOUNTING", "VIEW", { companyId });
 
@@ -290,7 +291,7 @@ export default async function CompanyDashboardPage({ params }: Props) {
             ) : null}
           </section>
 
-          {company.type === "CONTRACTING" && (hasPermission(session, "CONTRACTING", "VIEW", { companyId }) || canViewAccounting) && (
+          {isContractingType(company.type) && (hasPermission(session, "CONTRACTING", "VIEW", { companyId }) || canViewAccounting) && (
             <Link href={`/dashboard/companies/${companyId}/contracting`} className="flex items-center gap-4 rounded-[22px] border border-[#FAD7B5] bg-[#FFF4EA] p-5 hover:bg-[#FFEEDD]">
               <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[14px] bg-white text-[#C2410C]"><Building2 size={20} /></span>
               <span className="min-w-0 flex-1">
@@ -437,7 +438,7 @@ export default async function CompanyDashboardPage({ params }: Props) {
       />
 
       <div className="page-container space-y-6">
-        {company.type === "CONTRACTING" && (hasPermission(session, "CONTRACTING", "VIEW", { companyId }) || canViewAccounting) && (
+        {isContractingType(company.type) && (hasPermission(session, "CONTRACTING", "VIEW", { companyId }) || canViewAccounting) && (
           <Link href={`/dashboard/companies/${companyId}/contracting`} className="section-card block border-orange-200 bg-orange-50">
             <strong>{locale === "en" ? "Contracting projects" : "مشروعات المقاولات"}</strong>
             <p>{locale === "en" ? "Projects, contracts, certificates, costs and site logs" : "المشروعات والعقود والمستخلصات والتكاليف وسجل الموقع"}</p>

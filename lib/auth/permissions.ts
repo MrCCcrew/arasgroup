@@ -576,8 +576,8 @@ export function getVisibleModules(user: SessionUser, companyType?: string): Modu
 }
 
 export function companyTypeAllowsModule(companyType: string | undefined, module: Module): boolean {
-  if (module === "GROCERY" || module === "GROCERY_SUBMISSIONS") return ["GROCERY", "CLOTHING_RETAIL", "FABRIC_RETAIL", "TAILORING_FABRIC_RETAIL", "TAILORING", "TOBACCO_SHISHA", "MOBILE_REPAIR_ACCESSORIES", "BARBER_SALON"].includes(companyType ?? "");
-  if (module === "CONTRACTING" || module === "CONTRACTING_SUBMISSIONS") return companyType === "CONTRACTING";
+  if (module === "GROCERY" || module === "GROCERY_SUBMISSIONS") return ["GROCERY", "CLOTHING_RETAIL", "FABRIC_RETAIL", "TAILORING_FABRIC_RETAIL", "TAILORING", "TOBACCO_SHISHA", "MOBILE_REPAIR_ACCESSORIES", "BARBER_SALON", "GIFTS_RETAIL"].includes(companyType ?? "");
+  if (module === "CONTRACTING" || module === "CONTRACTING_SUBMISSIONS") return companyType === "CONTRACTING" || companyType === "TRADING_CONTRACTING";
   if (!companyType) return true;
 
   const shared: Module[] = [
@@ -601,11 +601,15 @@ export function companyTypeAllowsModule(companyType: string | undefined, module:
   ];
   if (shared.includes(module)) return true;
 
+  if (companyType === "TRADING_CONTRACTING") {
+    return ["HR", "BRANCHES", "INVESTORS", "BANKS"].includes(module);
+  }
+
   if (companyType === "CONTRACTING") {
     return ["HR", "BRANCHES", "BANKS"].includes(module);
   }
 
-  if (["GROCERY", "CLOTHING_RETAIL", "FABRIC_RETAIL", "TAILORING_FABRIC_RETAIL", "TAILORING", "TOBACCO_SHISHA", "MOBILE_REPAIR_ACCESSORIES", "BARBER_SALON"].includes(companyType)) {
+  if (["GROCERY", "CLOTHING_RETAIL", "FABRIC_RETAIL", "TAILORING_FABRIC_RETAIL", "TAILORING", "TOBACCO_SHISHA", "MOBILE_REPAIR_ACCESSORIES", "BARBER_SALON", "GIFTS_RETAIL"].includes(companyType)) {
     return ["HR", "BRANCHES", "BANKS"].includes(module);
   }
 

@@ -1,3 +1,4 @@
+import { isContractingType } from "@/lib/companies/company-types";
 import type { AccountType, CompanyType, NormalBalance, Prisma } from "@prisma/client";
 
 type AccountTemplate = {
@@ -73,7 +74,7 @@ export function companyChartTemplate(type: CompanyType): AccountTemplate[] {
     (!washOnly.has(account.code) || type === "CAR_WASH") &&
     (!investorOnly.has(account.code) || type === "DELIVERY")
   );
-  const retailTypes: CompanyType[] = ["TRADING", "GENERAL_TRADING", "GROCERY", "CLOTHING_RETAIL", "FABRIC_RETAIL", "TAILORING_FABRIC_RETAIL", "TOBACCO_SHISHA", "MOBILE_REPAIR_ACCESSORIES"];
+  const retailTypes: CompanyType[] = ["TRADING", "GENERAL_TRADING", "GROCERY", "CLOTHING_RETAIL", "FABRIC_RETAIL", "TAILORING_FABRIC_RETAIL", "TOBACCO_SHISHA", "MOBILE_REPAIR_ACCESSORIES", "GIFTS_RETAIL", "TRADING_CONTRACTING"];
   if (retailTypes.includes(type)) {
     accounts.push(
       { code: "1060", nameAr: "مخزون البضاعة", type: "ASSET", normalBalance: "DEBIT", level: 3, parentCode: "10", subtype: "current_asset" },
@@ -141,6 +142,13 @@ export function companyChartTemplate(type: CompanyType): AccountTemplate[] {
       { code: "5107", nameAr: "\u062a\u0643\u0644\u0641\u0629 \u0645\u0628\u064a\u0639\u0627\u062a \u0627\u0644\u0647\u0648\u0627\u062a\u0641 \u0648\u0627\u0644\u0625\u0643\u0633\u0633\u0648\u0627\u0631", type: "EXPENSE", normalBalance: "DEBIT", level: 2, parentCode: "5", subtype: "operating_expense" },
     );
   }
+  if (type === "GIFTS_RETAIL") {
+    accounts.push(
+      { code: "1069", nameAr: "مخزون الهدايا والكماليات", type: "ASSET", normalBalance: "DEBIT", level: 3, parentCode: "10", subtype: "current_asset" },
+      { code: "4059", nameAr: "مبيعات الهدايا والكماليات", type: "REVENUE", normalBalance: "CREDIT", level: 2, parentCode: "4", subtype: "operating_revenue" },
+      { code: "5110", nameAr: "تكلفة الهدايا والكماليات المباعة", type: "EXPENSE", normalBalance: "DEBIT", level: 2, parentCode: "5", subtype: "operating_expense" },
+    );
+  }
   if (type === "BARBER_SALON") {
     accounts.push(
       // Salons carry no inventory: no stock or cost-of-goods accounts. Purchases are expensed to 5109.
@@ -149,7 +157,7 @@ export function companyChartTemplate(type: CompanyType): AccountTemplate[] {
       { code: "5109", nameAr: "مشتريات ومستلزمات الصالون", type: "EXPENSE", normalBalance: "DEBIT", level: 2, parentCode: "5", subtype: "operating_expense" },
     );
   }
-  if (type === "CONTRACTING") {
+  if (isContractingType(type)) {
     accounts.push(
       { code: "1200", nameAr: "عملاء المقاولات", type: "ASSET", normalBalance: "DEBIT", level: 3, parentCode: "10", subtype: "current_asset" },
       { code: "1210", nameAr: "تأمينات محتجزة لدى العملاء", type: "ASSET", normalBalance: "DEBIT", level: 3, parentCode: "10", subtype: "current_asset" },
@@ -175,7 +183,7 @@ export function companyChartTemplate(type: CompanyType): AccountTemplate[] {
 export async function initializeCompanyChart(tx: Prisma.TransactionClient, companyId: string, type: CompanyType) {
   await tx.$queryRaw`SELECT id FROM companies WHERE id = ${companyId} FOR UPDATE`;
   const existing = await tx.chartOfAccount.findMany({ where: { companyId }, select: { id: true, code: true, type: true, isHeader: true } });
-  const chartExtendingTypes: CompanyType[] = ["CONTRACTING", "GROCERY", "CLOTHING_RETAIL", "TAILORING", "FABRIC_RETAIL", "TAILORING_FABRIC_RETAIL", "TOBACCO_SHISHA", "MOBILE_REPAIR_ACCESSORIES", "BARBER_SALON"];
+  const chartExtendingTypes: CompanyType[] = ["CONTRACTING", "TRADING_CONTRACTING", "GROCERY", "CLOTHING_RETAIL", "TAILORING", "FABRIC_RETAIL", "TAILORING_FABRIC_RETAIL", "TOBACCO_SHISHA", "MOBILE_REPAIR_ACCESSORIES", "BARBER_SALON", "GIFTS_RETAIL"];
   if (existing.length && !chartExtendingTypes.includes(type)) return 0;
   const existingByCode = new Map(existing.map(a => [a.code, a]));
   const codes = new Map<string, string>();
