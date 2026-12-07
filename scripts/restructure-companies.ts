@@ -23,7 +23,6 @@ import fs from "node:fs";
 import path from "node:path";
 import { PrismaClient, type CompanyType, type Prisma } from "@prisma/client";
 import { initializeCompanyChart } from "../lib/accounting/company-chart";
-import { RETAIL_ACTIVITY_TYPES } from "../lib/retail/activity";
 
 const prisma = new PrismaClient();
 const APPLY = process.argv.includes("--apply");
@@ -293,11 +292,12 @@ async function mergeBack(source: { id: string }, branchByLicense: Map<string, st
 
 
 // ---------------------------------------------------------------- 3b) every retail company: active sub-licenses -> branches
-/** Retail companies outside Al Wadi (e.g. the grocery companies) get a branch for each active
- * sub-license, with the company's own activity, so their sales can be recorded per branch. */
+/** Every company is a parent of its own branches: each active sub-license becomes a branch of
+ * its company (same activity as the company), so retail sales can be recorded per branch and
+ * employees can be placed on their branch. Al Wadi is handled above with per-branch activities. */
 async function retailCompanyBranches(source: { id: string }) {
-  const companies = await prisma.company.findMany({ where: { isActive: true, id: { not: source.id }, type: { in: [...RETAIL_ACTIVITY_TYPES] } }, select: { id: true, nameAr: true }, orderBy: { nameAr: "asc" } });
-  log(`\n## فروع شركات المحلات`);
+  const companies = await prisma.company.findMany({ where: { isActive: true, id: { not: source.id } }, select: { id: true, nameAr: true }, orderBy: { nameAr: "asc" } });
+  log(`\n## فروع باقي الشركات (كل ترخيص فرعي ساري = فرع)`);
   for (const c of companies) {
     await prisma.$transaction(async (tx) => {
       const subs = await tx.license.findMany({ where: { companyId: c.id, isMainLicense: false, status: "ACTIVE" }, orderBy: { licenseNumber: "asc" } });
