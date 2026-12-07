@@ -328,6 +328,10 @@ async function reconcileAttachments() {
     const e = a.entityId ? emp.get(a.entityId) : undefined;
     if (e && a.companyId !== e.companyId) moves.push({ id: a.id, to: e.companyId, branchId: e.branchId ?? null, what: "موظف" });
   }
+  // Proof line: how many employee files belong to employees now in the companies built from licenses.
+  const newCompanyIds = (await prisma.company.findMany({ where: { mainLicenseNumber: { in: MAINS.map((m) => m.no) } }, select: { id: true } })).map((c) => c.id);
+  const filesOfMoved = empAtt.filter((a) => newCompanyIds.includes(emp.get(a.entityId as string)?.companyId ?? ""));
+  log(`- مرفقات موظفين الشركات الجديدة: ${filesOfMoved.length} (منها ${filesOfMoved.filter((a) => newCompanyIds.includes(a.companyId ?? "")).length} في مكانها الصح بالفعل)`);
   const byWhat = moves.reduce<Record<string, number>>((m, x) => ({ ...m, [x.what]: (m[x.what] ?? 0) + 1 }), {});
   log(`- مرفقات هتتنقل مع صاحبها: ترخيص ${byWhat["ترخيص"] ?? 0}، موظف ${byWhat["موظف"] ?? 0}`);
   if (APPLY) {
