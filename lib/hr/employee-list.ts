@@ -12,11 +12,13 @@ export interface EmployeeListFilters {
   mainLicenseId?: string;
   subLicenseId?: string;
   residentialAddress?: string;
+  /** Employees placed on one branch. */
+  branchId?: string;
 }
 
 const filterKeys: (keyof EmployeeListFilters)[] = [
   "group", "status", "category", "type", "positionId", "search",
-  "residencyLicenseId", "workPermitLicenseId", "mainLicenseId", "subLicenseId", "residentialAddress",
+  "residencyLicenseId", "workPermitLicenseId", "mainLicenseId", "subLicenseId", "residentialAddress", "branchId",
 ];
 
 export function employeeListParams(filters: EmployeeListFilters): URLSearchParams {
@@ -67,6 +69,7 @@ export function employeeListWhere(companyId: string, query: EmployeeListFilters,
       query.mainLicenseId ? { licenseId: query.mainLicenseId } : {},
       query.subLicenseId ? { licenseId: query.subLicenseId } : {},
       query.residentialAddress ? { residentialAddress: query.residentialAddress } : {},
+      query.branchId ? { branchId: query.branchId } : {},
       query.search ? { OR: [
         { employeeNumber: { contains: query.search } },
         { nameAr: { contains: query.search } },

@@ -1,6 +1,7 @@
 ﻿import Image from "next/image";
 import { companyTypeLabel } from "@/components/modern/company-meta";
 import Link from "next/link";
+import { CompanyTree } from "@/components/dashboard/company-tree";
 import { redirect } from "next/navigation";
 import { AlertTriangle, Building2, Search, TrendingUp, Truck, UserRound, Users } from "lucide-react";
 import { Header } from "@/components/layout/header";
@@ -43,7 +44,7 @@ export default async function GroupDashboardPage({ searchParams }: { searchParam
     await Promise.all([
       prisma.company.findMany({
         where: { isActive: true, ...companyFilter },
-        include: { _count: { select: { branches: true } } },
+        include: { _count: { select: { branches: true } }, branches: { where: { isActive: true }, select: { id: true, nameAr: true, activityType: true }, orderBy: [{ sortOrder: "asc" }, { nameAr: "asc" }] } },
         orderBy: { sortOrder: "asc" },
       }),
       prisma.employee.count({
@@ -149,6 +150,13 @@ export default async function GroupDashboardPage({ searchParams }: { searchParam
       : null,
   ].filter(Boolean) as { href: string; label: string; icon: React.ReactNode }[];
 
+  // Quick access tree: parent companies with their sub-companies and branches.
+  const treeCompanies = companies.map((company) => ({
+    id: company.id, nameAr: company.nameAr, type: company.type, logoUrl: company.logoUrl ?? null,
+    parentCompanyId: company.parentCompanyId ?? null, employees: totalMap.get(company.id) ?? 0,
+    branches: company.branches.map((b) => ({ id: b.id, nameAr: b.nameAr, activityType: (b.activityType as string | null) ?? null })),
+  }));
+
   // Modern interface: same data, different layout. The classic JSX below is unchanged.
   if ((await getUiStyle()) === "modern") {
     const alertsData = await getExpiryAlerts(companyIds);
@@ -173,6 +181,7 @@ export default async function GroupDashboardPage({ searchParams }: { searchParam
         alerts={alertsData}
         showDeleted={session.isSuperAdmin}
         quickLinks={quickLinks.map(({ href, label }) => ({ href, label }))}
+        tree={treeCompanies}
       />
     );
   }
@@ -196,38 +205,7 @@ export default async function GroupDashboardPage({ searchParams }: { searchParam
               <span className="rounded-full bg-muted px-3 py-1 text-xs font-medium text-muted-foreground">{companies.length} {"\u0634\u0631\u0643\u0629"}</span>
             </div>
 
-            <div className="max-h-[21rem] overflow-y-auto overscroll-contain pr-1">
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
-                {companies.map((company) => {
-                  const employeeCount = totalMap.get(company.id) ?? 0;
-                  return (
-                    <Link
-                      key={company.id}
-                      href={`/dashboard/companies/${company.id}`}
-                      className="group relative flex min-w-0 items-center gap-3 overflow-hidden rounded-xl border bg-background px-3 py-3 transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/50 hover:bg-primary/[0.03] hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                    >
-                      <span className={`absolute inset-y-0 right-0 w-1 ${companyTypeColors[company.type] ?? "bg-slate-500"}`} />
-                      <div className={`flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-xl ${companyTypeColors[company.type] ?? "bg-slate-500"}`}>
-                        {company.logoUrl ? (
-                          <Image src={company.logoUrl} alt={company.nameAr} width={40} height={40} className="h-full w-full object-contain p-1" unoptimized />
-                        ) : (
-                          <span className="text-sm font-bold text-white">{company.nameAr.charAt(0)}</span>
-                        )}
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-semibold text-foreground group-hover:text-primary">{company.nameAr}</p>
-                        <div className="mt-1 flex items-center gap-2 text-[11px] text-muted-foreground">
-                          <span className="truncate">{companyTypeLabels[company.type] ?? companyTypeLabel(company.type)}</span>
-                          <span className="h-1 w-1 shrink-0 rounded-full bg-border" />
-                          <span className="inline-flex shrink-0 items-center gap-1"><Users size={11} /> {employeeCount}</span>
-                          {company._count.branches > 0 && <span className="shrink-0">{company._count.branches} {"\u0641\u0631\u0639"}</span>}
-                        </div>
-                      </div>
-                    </Link>
-                  );
-                })}
-              </div>
-            </div>
+            <CompanyTree companies={treeCompanies} maxHeight="24rem" />
           </div>
         </div>
       </section>

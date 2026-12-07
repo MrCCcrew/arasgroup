@@ -1,14 +1,16 @@
 import Link from "next/link";
-import { AlertTriangle, Building2, CalendarDays, ChevronLeft, Search, Sparkles, Users, Zap } from "lucide-react";
+import { AlertTriangle, Building2, CalendarDays, Search, Sparkles, Users, Zap } from "lucide-react";
 import { Header } from "@/components/layout/header";
 import type { AlertItem, ExpiryAlertTotals } from "../ExpiryAlertsPanel";
 import { ModernExpiryAlerts } from "./ModernExpiryAlerts";
-import { CompanyAvatar, ModernCompanies, type ModernCompanyRow } from "./ModernCompanies";
-import { companyTypeLabel } from "@/components/modern/company-meta";
+import { ModernCompanies, type ModernCompanyRow } from "./ModernCompanies";
+import { CompanyTree, type TreeCompany } from "@/components/dashboard/company-tree";
 
 interface Props {
   userName: string;
   companies: ModernCompanyRow[];
+  /** Parent companies with their sub-companies and branches, for quick access. */
+  tree?: TreeCompany[];
   totalEmployees: number;
   expiringResidencies: number;
   alerts: { alerts: AlertItem[]; totals: ExpiryAlertTotals } | null;
@@ -21,7 +23,7 @@ function greeting(hour: number) {
 }
 
 /** Modern layout of the group dashboard. Uses exactly the data the classic page already loads. */
-export function ModernGroupDashboard({ userName, companies, totalEmployees, expiringResidencies, alerts, showDeleted, quickLinks }: Props) {
+export function ModernGroupDashboard({ userName, companies, tree, totalEmployees, expiringResidencies, alerts, showDeleted, quickLinks }: Props) {
   const now = new Date();
   const kuwaitHour = Number(new Intl.DateTimeFormat("en-GB", { hour: "numeric", hour12: false, timeZone: "Asia/Kuwait" }).format(now));
   const dateLabel = new Intl.DateTimeFormat("ar-EG-u-nu-latn", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Kuwait" }).format(now);
@@ -138,18 +140,7 @@ export function ModernGroupDashboard({ userName, companies, totalEmployees, expi
                   <p className="text-xs text-white/85">ادخل على أي شركة بضغطة · {companies.length} شركة</p>
                 </div>
               </div>
-              <div className="flex max-h-[26rem] flex-col gap-1.5 overflow-y-auto p-3">
-                {companies.map((c) => (
-                  <Link key={c.id} href={`/dashboard/companies/${c.id}`} className="flex min-h-11 shrink-0 items-center gap-3 rounded-[14px] border border-[#E4E8F0] bg-white p-2.5 transition-colors hover:border-[#A5B4FC] hover:bg-[#EEF2FF]">
-                    <CompanyAvatar company={c} />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-bold" title={c.nameAr}>{c.nameAr}</span>
-                      <span className="text-xs text-[#5B6577]">{companyTypeLabel(c.type)} · {c.total} موظف</span>
-                    </span>
-                    <ChevronLeft size={16} className="text-[#94A3B8]" />
-                  </Link>
-                ))}
-              </div>
+              <div className="p-3">{tree ? <CompanyTree companies={tree} maxHeight="26rem" /> : null}</div>
             </section>
             <section aria-label="الموظفون حسب الشركة" className="flex flex-col gap-3 rounded-[24px] border border-[#E4E8F0] bg-card p-5">
               <h2 className="text-lg font-extrabold">الموظفون حسب الشركة</h2>
