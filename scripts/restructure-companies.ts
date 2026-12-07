@@ -60,6 +60,7 @@ const AL_WADI_BRANCH_ACTIVITY: Record<string, CompanyType> = {
   "2026/3952": "BARBER_SALON",             // صالون الوادى الفضى للرجال
   "2026/3950": "CLOTHING_RETAIL",          // الديره الكبيره للملابس الجاهزه
   "2026/6618": "GIFTS_RETAIL",             // روز جولد للهدايا والكماليات
+  "2026/21167": "TAILORING",               // فكرة الموضة (ترخيص جديد اتنقل من شركتها، على نفس الفرع)
 };
 
 /** Tailor companies split out earlier -> the Al Wadi sub-license they merge back into. */
