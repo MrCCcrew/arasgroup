@@ -289,6 +289,61 @@ async function mergeBack(source: { id: string }, branchByLicense: Map<string, st
   }
 }
 
+
+// ---------------------------------------------------------------- 4) attachments and linked records follow their owner
+/**
+ * Attachments are shown per company: an employee's files only when the attachment's company
+ * equals the employee's company, license section files only under the license's company.
+ * After licenses and employees move, their attachments must move with them. Idempotent: it
+ * only touches rows whose company differs from their owner's current company.
+ */
+async function reconcileAttachments() {
+  log(`\n## المرفقات`);
+  const fixBranch = async (rows: { id: string; branchId: string | null }[], companyId: string) => {
+    const branchIds = [...new Set(rows.map((r) => r.branchId).filter((x): x is string => !!x))];
+    const valid = new Set((await prisma.branch.findMany({ where: { id: { in: branchIds }, companyId }, select: { id: true } })).map((b) => b.id));
+    return (r: { branchId: string | null }) => (r.branchId && valid.has(r.branchId) ? r.branchId : null);
+  };
+  // License attachments (refModule LICENSE or entityType LICENSE)
+  const licAtt = await prisma.attachment.findMany({ where: { OR: [{ refModule: "LICENSE" }, { entityType: "LICENSE" }] }, select: { id: true, companyId: true, branchId: true, refId: true, refModule: true, entityId: true, entityType: true } });
+  const licIds = [...new Set(licAtt.map((a) => (a.entityType === "LICENSE" && a.entityId) || a.refId).filter(Boolean))] as string[];
+  const licCompany = new Map((await prisma.license.findMany({ where: { id: { in: licIds } }, select: { id: true, companyId: true } })).map((l) => [l.id, l.companyId]));
+  // Employee attachments
+  const empAtt = await prisma.attachment.findMany({ where: { entityType: "EMPLOYEE" }, select: { id: true, companyId: true, branchId: true, entityId: true } });
+  const empIds = [...new Set(empAtt.map((a) => a.entityId).filter(Boolean))] as string[];
+  const emp = new Map((await prisma.employee.findMany({ where: { id: { in: empIds } }, select: { id: true, companyId: true, branchId: true } })).map((e) => [e.id, e]));
+
+  const moves: { id: string; to: string; branchId: string | null; what: string }[] = [];
+  for (const a of licAtt) {
+    const owner = licCompany.get(((a.entityType === "LICENSE" && a.entityId) || a.refId) as string);
+    if (owner && a.companyId !== owner) moves.push({ id: a.id, to: owner, branchId: a.branchId, what: "ترخيص" });
+  }
+  for (const a of empAtt) {
+    const e = a.entityId ? emp.get(a.entityId) : undefined;
+    if (e && a.companyId !== e.companyId) moves.push({ id: a.id, to: e.companyId, branchId: e.branchId ?? null, what: "موظف" });
+  }
+  const byWhat = moves.reduce<Record<string, number>>((m, x) => ({ ...m, [x.what]: (m[x.what] ?? 0) + 1 }), {});
+  log(`- مرفقات هتتنقل مع صاحبها: ترخيص ${byWhat["ترخيص"] ?? 0}، موظف ${byWhat["موظف"] ?? 0}`);
+  if (APPLY) {
+    for (const to of [...new Set(moves.map((m) => m.to))]) {
+      const group = moves.filter((m) => m.to === to);
+      const branchFor = await fixBranch(group, to);
+      for (const m of group) await prisma.attachment.update({ where: { id: m.id }, data: { companyId: to, branchId: branchFor(m) } });
+    }
+  }
+
+  // Vehicles registered on a license that moved: report only (they may carry expense history).
+  const vehicles = await prisma.vehicle.findMany({ where: { licenseId: { not: null } }, select: { id: true, companyId: true, licenseId: true, plateNumber: true } }).catch(() => [] as { id: string; companyId: string; licenseId: string | null; plateNumber?: string | null }[]);
+  const vLic = new Map((await prisma.license.findMany({ where: { id: { in: vehicles.map((v) => v.licenseId!).filter(Boolean) } }, select: { id: true, companyId: true, licenseNumber: true } })).map((l) => [l.id, l]));
+  const strayVehicles = vehicles.filter((v) => v.licenseId && vLic.get(v.licenseId) && vLic.get(v.licenseId)!.companyId !== v.companyId);
+  for (const v of strayVehicles) warn.push(`🚗 سيارة ${v.plateNumber ?? v.id} مسجلة على ترخيص ${vLic.get(v.licenseId!)!.licenseNumber} اللي اتنقل، والسيارة لسه في شركتها القديمة — محتاجة قرار`);
+  const agr = await prisma.investorAccountAgreement.findMany({ where: { licenseId: { not: null } }, select: { companyId: true, licenseId: true } });
+  const agrLic = new Map((await prisma.license.findMany({ where: { id: { in: agr.map((a) => a.licenseId!) } }, select: { id: true, companyId: true } })).map((l) => [l.id, l.companyId]));
+  const strayAgreements = agr.filter((a) => agrLic.get(a.licenseId!) && agrLic.get(a.licenseId!) !== a.companyId).length;
+  log(`- اتفاقيات مستثمرين على تراخيص اتنقلت: ${strayAgreements}${strayAgreements ? " (بتفضل في دفاتر الشركة القديمة — للعلم)" : ""}`);
+  log(`- سيارات على تراخيص اتنقلت: ${strayVehicles.length}`);
+}
+
 async function main() {
   const dbName = (process.env.DATABASE_URL ?? "").split("/").pop()?.split("?")[0] ?? "?";
   log(`# تقرير إعادة تنظيم الشركات — ${APPLY ? "تنفيذ" : "تجربة (من غير أي تعديل)"}`);
@@ -300,6 +355,7 @@ async function main() {
   for (const spec of MAINS) await extractMain(source, spec);
   const branches = await alWadiBranches(source);
   await mergeBack(source, branches);
+  await reconcileAttachments();
 
   log(`\n## تنبيهات`);
   if (!warn.length) log("مفيش");
