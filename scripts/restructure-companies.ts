@@ -198,7 +198,7 @@ async function mergeBack(source: { id: string }, branchByLicense: Map<string, st
       const c = await tx.company.findFirst({ where: { nameAr: m.companyName, id: { not: source.id } }, select: { id: true, isActive: true, type: true } });
       if (!c) { warn.push(`⚠️ شركة "${m.companyName}" مش موجودة — اتخطّت`); return; }
       log(`\n## دمج "${m.companyName}" → فرع الوادي الفضي (ترخيص ${m.intoLicense})`);
-      if (!c.isActive) { log(`✓ متعطلة قبل كده — تخطّي`); return; }
+      if (!c.isActive) log(`(الشركة متعطلة بالفعل — هنكمّل تنظيف التراخيص والموظفين)`);
       const target = await tx.license.findFirst({ where: { companyId: source.id, licenseNumber: m.intoLicense } });
       const branchId = branchByLicense.get(m.intoLicense) ?? target?.branchId ?? null;
       if (!target) { warn.push(`⚠️ ترخيص ${m.intoLicense} مش موجود في الوادي الفضي — "${m.companyName}" اتخطّت`); return; }
@@ -225,8 +225,27 @@ async function mergeBack(source: { id: string }, branchByLicense: Map<string, st
         const same = alWadiByNo.get(l.licenseNumber);
         if (same) {
           licenseMap.set(l.id, same);
-          log(`- ترخيص ${l.licenseNumber}: مكرر من ترخيص الوادي الفضي → يتعلّم ملغي في الشركة القديمة`);
-          if (APPLY) await tx.license.update({ where: { id: l.id }, data: { status: "CANCELLED", notes: [l.notes, MERGED_NOTE].filter(Boolean).join(" ") } });
+          // Employees anywhere (mostly Al Wadi's own) that point at the duplicate copy are
+          // re-pointed to the original Al Wadi license, so nothing stays on a cancelled copy.
+          const [onLic, onRes, onWp, assigns] = await Promise.all([
+            tx.employee.count({ where: { licenseId: l.id } }), tx.employee.count({ where: { residencyLicenseId: l.id } }),
+            tx.employee.count({ where: { workPermitLicenseId: l.id } }), tx.employeeLicenseAssignment.findMany({ where: { licenseId: l.id }, select: { id: true, employeeId: true } }),
+          ]);
+          const already = l.status === "CANCELLED" && (l.notes ?? "").includes(MERGED_NOTE);
+          log(`- ترخيص ${l.licenseNumber}: مكرر من ترخيص الوادي الفضي → ${already ? "اتعلّم ملغي قبل كده" : "يتعلّم ملغي في الشركة القديمة"}؛ موظفين مربوطين بالنسخة يرجعوا للترخيص الأصلي: ترخيص ${onLic}، إقامة ${onRes}، إذن عمل ${onWp}، تعيين إضافي ${assigns.length}`);
+          if (APPLY) {
+            await tx.employee.updateMany({ where: { licenseId: l.id }, data: { licenseId: same } });
+            await tx.employee.updateMany({ where: { residencyLicenseId: l.id }, data: { residencyLicenseId: same } });
+            await tx.employee.updateMany({ where: { workPermitLicenseId: l.id }, data: { workPermitLicenseId: same } });
+            for (const a of assigns) {
+              const exists = await tx.employeeLicenseAssignment.findFirst({ where: { employeeId: a.employeeId, licenseId: same }, select: { id: true } });
+              if (exists) warn.push(`⚠️ تعيين إضافي مكرر للموظف ${a.employeeId} على ${l.licenseNumber} — فضل على النسخة الملغية`);
+              else await tx.employeeLicenseAssignment.update({ where: { id: a.id }, data: { licenseId: same } });
+            }
+            await tx.notification.updateMany({ where: { licenseId: l.id }, data: { licenseId: same, companyId: source.id } });
+            if (branchId && !branchId.startsWith("(")) await tx.employee.updateMany({ where: { companyId: source.id, isDeleted: false, OR: [{ licenseId: same }, { residencyLicenseId: same }, { workPermitLicenseId: same }] }, data: { branchId } });
+            if (!already) await tx.license.update({ where: { id: l.id }, data: { status: "CANCELLED", notes: [l.notes, MERGED_NOTE].filter(Boolean).join(" ") } });
+          }
         } else {
           licenseMap.set(l.id, l.id);
           log(`- ترخيص ${l.licenseNumber} ${l.commercialNameAr}: مختلف → يتنقل للوادي الفضي كترخيص فرعي على نفس الفرع`);
@@ -242,6 +261,7 @@ async function mergeBack(source: { id: string }, branchByLicense: Map<string, st
       let moved = 0, dup = 0;
       for (const e of emps) {
         if (e.civilId && inAlWadi.has(e.civilId)) {
+          if (!e.isActive && (e.notes ?? "").includes(MERGED_NOTE)) continue;
           dup++;
           log(`- موظف مكرر (موجود في الوادي الفضي بنفس الرقم المدني): ${e.nameAr} → السجل المكرر يتوقف`);
           if (APPLY) await tx.employee.update({ where: { id: e.id }, data: { isActive: false, notes: [e.notes, MERGED_NOTE].filter(Boolean).join(" ") } });
@@ -256,9 +276,9 @@ async function mergeBack(source: { id: string }, branchByLicense: Map<string, st
       }
       if (APPLY) {
         await moveNotifications(tx, source.id, emps.map((e) => e.id), []);
-        await tx.company.update({ where: { id: c.id }, data: { isActive: false } });
+        if (c.isActive) await tx.company.update({ where: { id: c.id }, data: { isActive: false } });
       }
-      log(`= ${moved} موظف اتنقل، ${dup} مكرر، والشركة تتعطّل`);
+      log(`= ${moved} موظف اتنقل، ${dup} مكرر${c.isActive ? "، والشركة تتعطّل" : ""}`);
     }, { timeout: 120000, maxWait: 20000 });
   }
 }
