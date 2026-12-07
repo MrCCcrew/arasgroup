@@ -8,7 +8,8 @@ export function paymentAccount(method: string, kind: Exclude<Kind, "STATEMENT">)
   // A credit purchase creates a supplier payable, while a credit sale creates
   // a customer receivable. They must never use the same account.
   if (method === "CREDIT") return kind === "SALE" ? "1070" : "2030";
-  return method === "BANK" ? "1010" : method === "KNET" ? "1020" : "1000";
+  // LINK = payment link: the money lands in the bank account.
+  return method === "BANK" || method === "LINK" ? "1010" : method === "KNET" ? "1020" : "1000";
 }
 export async function postRetailEntry(p: { companyId: string; userId: string; date: Date; kind: Exclude<Kind, "STATEMENT">; amount: number; paymentMethod: string; refId: string; branchId?: string | null }) {
   // A branch with its own activity (e.g. a salon inside a trading company) books with that

@@ -74,7 +74,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     if (kind === "PURCHASE") attemptedPurchaseReference = reference;
     if (kind !== "STATEMENT" && (!dateText || !reference || !Number.isFinite(amount) || amount <= 0)) return NextResponse.json({ success: false, error: "Enter a valid date, reference and amount" }, { status: 400 });
     if (kind === "STATEMENT" && ((!fromDateText && toDateText) || (fromDateText && !toDateText) || (fromDateText && toDateText && new Date(fromDateText) > new Date(toDateText)))) return NextResponse.json({ success: false, error: "Enter a valid statement period" }, { status: 400 });
-    if (!["CASH", "KNET", "BANK", "CREDIT"].includes(paymentMethod)) return NextResponse.json({ success: false, error: "Invalid payment method" }, { status: 400 });
+    if (!["CASH", "KNET", "BANK", "CREDIT", "LINK"].includes(paymentMethod) || (paymentMethod === "LINK" && kind !== "SALE")) return NextResponse.json({ success: false, error: "Invalid payment method" }, { status: 400 });
     if ((kind === "EXPENSE" || kind === "DEPOSIT") && paymentMethod === "CREDIT") return NextResponse.json({ success: false, error: "Credit is only available for purchases and sales" }, { status: 400 });
     if (kind === "PURCHASE") {
       const existing = await prisma.groceryPurchaseInvoice.findUnique({ where: { companyId_invoiceNumber: { companyId, invoiceNumber: reference } } });
@@ -123,7 +123,7 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
 const updateSchema = z.object({
   id: z.string().min(1), kind: z.enum(["PURCHASE", "EXPENSE", "SALE", "DEPOSIT"]), date: z.coerce.date(),
   reference: z.string().trim().min(1).max(191), amount: z.coerce.number().positive(),
-  paymentMethod: z.enum(["CASH", "KNET", "BANK", "CREDIT"]), notes: z.string().trim().max(1000).nullable().optional(),
+  paymentMethod: z.enum(["CASH", "KNET", "BANK", "CREDIT", "LINK"]), notes: z.string().trim().max(1000).nullable().optional(),
 });
 
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ companyId: string }> }) {
@@ -131,6 +131,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
   const parsed = updateSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ success: false, error: "Review the record details" }, { status: 400 });
   const data = parsed.data;
+  if (data.paymentMethod === "LINK" && data.kind !== "SALE") return NextResponse.json({ success: false, error: "Link is only available for sales" }, { status: 400 });
   if ((data.kind === "EXPENSE" || data.kind === "DEPOSIT") && data.paymentMethod === "CREDIT") return NextResponse.json({ success: false, error: "Credit is only available for purchases and sales" }, { status: 400 });
   const record = await recordFor(data.kind, data.id); if (!record || record.companyId !== companyId) return NextResponse.json({ success: false, error: "Record not found" }, { status: 404 });
   const financialRecord = record as { date: Date; amount?: unknown; paymentMethod?: string };
