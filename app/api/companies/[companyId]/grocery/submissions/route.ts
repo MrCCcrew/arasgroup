@@ -113,7 +113,10 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
   const journal = await prisma.journalEntry.findFirst({ where: { companyId, refModule: "grocery", refId: id, status: "POSTED", isDeleted: false, isReversed: false }, select: { id: true } });
   if (journal) await reverseJournalEntry(journal.id, session.id);
   if (kind === "PURCHASE") await prisma.groceryPurchaseInvoice.delete({ where: { id } }); else if (kind === "EXPENSE") await prisma.groceryOperatingExpense.delete({ where: { id } }); else if (kind === "SALE") await prisma.grocerySaleInvoice.delete({ where: { id } }); else if (kind === "DEPOSIT") await prisma.groceryDepositReceipt.delete({ where: { id } }); else await prisma.groceryBankStatement.delete({ where: { id } });
-  await prisma.auditLog.create({ data: { userId: session.id, companyId, action: "DELETE_GROCERY_DOCUMENT", module: "grocery", resourceId: id, resourceType: kind } });
+  // نحفظ بيانات السجل المحذوف علشان لو اتستورد تاني من كشف الحساب نعرف إنه اتحذف قبل كده
+  const deleted = record as { invoiceNumber?: string | null; reference?: string | null; notes?: string | null; date?: Date; amount?: unknown };
+  const oldValues = { reference: deleted.invoiceNumber ?? deleted.reference ?? null, date: deleted.date ?? null, amount: deleted.amount != null ? Number(deleted.amount) : null };
+  await prisma.auditLog.create({ data: { userId: session.id, companyId, action: "DELETE_GROCERY_DOCUMENT", module: "grocery", resourceId: id, resourceType: kind, oldValues } });
   return NextResponse.json({ success: true });
 }
 

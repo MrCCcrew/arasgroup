@@ -6,6 +6,7 @@ import { retailEnabledCompany } from "@/lib/retail/activity";
 import { extractPdfText } from "@/lib/owner-management/pdf-text";
 import { normalizeMid, parseNbkVisualRows } from "@/lib/owner-management/nbk-parser";
 import { savePreview } from "@/lib/owner-management/preview-store";
+import { classifyStatementRows } from "@/lib/grocery/statement-history";
 
 export const runtime = "nodejs";
 
@@ -27,9 +28,17 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const device = rowMid ? deviceByMid.get(rowMid) : undefined;
     return { ...row, deviceNumber: device?.number, deviceLabel: device?.label, status: !isKnetRevenue ? "IGNORED" : device && row.transactionReference ? "MATCHED" : row.mid ? "REVIEW" : "UNMATCHED" };
   });
-  const selected = rows.filter((row) => row.status === "MATCHED");
+  const matchedRows = rows.filter((row) => row.status === "MATCHED");
+  const states = await classifyStatementRows(companyId, matchedRows);
+  const rowsWithState = rows.map((row) => ({ ...row, importState: states.get(row) ?? null }));
+  const selected = matchedRows;
+  const importSummary = {
+    new: matchedRows.filter((row) => states.get(row) === "NEW").length,
+    exists: matchedRows.filter((row) => states.get(row) === "EXISTS").length,
+    deletedBefore: matchedRows.filter((row) => states.get(row) === "DELETED_BEFORE").length,
+  };
   const token = randomUUID();
   savePreview(token, { companyId, userId: session.id, fileName: file.name.replace(/[^a-zA-Z0-9._-]/g, "_"), bytes, pages: extracted.pages, rows, expiresAt: Date.now() + 15 * 60_000 });
-  return NextResponse.json({ success: true, data: { token, pageCount: extracted.pageCount, rows, summary: { total: rows.length, matched: selected.length, knetRevenue: selected.length, review: rows.filter((row) => row.status === "REVIEW").length, unmatched: rows.filter((row) => row.status === "UNMATCHED").length, ignored: rows.filter((row) => row.status === "IGNORED").length } } });
+  return NextResponse.json({ success: true, data: { token, pageCount: extracted.pageCount, rows: rowsWithState, importSummary, summary: { total: rows.length, matched: selected.length, knetRevenue: selected.length, review: rows.filter((row) => row.status === "REVIEW").length, unmatched: rows.filter((row) => row.status === "UNMATCHED").length, ignored: rows.filter((row) => row.status === "IGNORED").length } } });
 }
 
