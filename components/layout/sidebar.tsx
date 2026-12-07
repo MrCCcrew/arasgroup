@@ -196,6 +196,7 @@ function buildCompanyNav(base: string): NavItem[] {
       children: [
         { href: `${base}/grocery/submissions`, labelKey: "nav.grocerySubmissions", icon: <Upload size={14} />, iconColor: "orange", module: "GROCERY_SUBMISSIONS" },
         { href: `${base}/grocery/payables`, labelKey: "nav.groceryPayables", icon: <Wallet size={14} />, iconColor: "orange", module: "GROCERY_SUBMISSIONS" },
+        { href: `${base}/grocery/suppliers`, labelKey: "nav.supplierStatements", icon: <Receipt size={14} />, iconColor: "orange", module: "GROCERY_SUBMISSIONS" },
         { href: `${base}/grocery/accounts`, labelKey: "nav.groceryAccounts", icon: <UserRoundPlus size={14} />, iconColor: "orange", module: "GROCERY" },
       ],
     },
