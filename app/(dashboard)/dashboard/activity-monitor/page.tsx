@@ -4,6 +4,7 @@ import { getSession } from "@/lib/auth/session";
 import { prisma } from "@/lib/db";
 import { ActivityMonitorClient } from "@/components/activity/activity-monitor-client";
 import { hasPermission } from "@/lib/auth/permissions";
+import { accountKind } from "@/lib/users/account-kind";
 
 export default async function ActivityMonitorPage() {
   const session = await getSession();
@@ -25,16 +26,20 @@ export default async function ActivityMonitorPage() {
   }
 
   // Get all active users
-  const users = await prisma.user.findMany({
+  const rawUsers = await prisma.user.findMany({
     where: { isActive: true },
     select: {
       id: true,
       nameAr: true,
       nameEn: true,
       email: true,
+      accountType: true,
+      roles: { select: { role: { select: { name: true } }, company: { select: { nameAr: true } } } },
     },
     orderBy: { nameAr: "asc" },
   });
+  // Group management staff and company/branch accounts separately in the picker.
+  const users = rawUsers.map(({ accountType, roles, ...u }) => ({ ...u, kind: accountKind({ accountType, roles }), companyName: roles.find((r) => r.company)?.company?.nameAr ?? null }));
 
   return (
     <div>

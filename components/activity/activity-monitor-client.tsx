@@ -8,6 +8,8 @@ interface User {
   nameAr: string;
   nameEn: string | null;
   email: string;
+  kind?: "MANAGEMENT" | "COMPANY";
+  companyName?: string | null;
 }
 
 interface ActivityLog {
@@ -205,11 +207,20 @@ export function ActivityMonitorClient({ users }: { users: User[] }) {
               onChange={(e) => setSelectedUserId(e.target.value)}
             >
               <option value="">اختر موظف</option>
-              {users.map((user) => (
-                <option key={user.id} value={user.id}>
-                  {user.nameAr}
-                </option>
-              ))}
+              <optgroup label="إدارة المجموعة">
+                {users.filter((user) => user.kind !== "COMPANY").map((user) => (
+                  <option key={user.id} value={user.id}>
+                    {user.nameAr}
+                  </option>
+                ))}
+              </optgroup>
+              <optgroup label="حسابات الشركات والفروع">
+                {users.filter((user) => user.kind === "COMPANY").map((user) => (
+                  <option key={user.id} value={user.id}>
+                    {user.nameAr}{user.companyName ? ` — ${user.companyName}` : ""}
+                  </option>
+                ))}
+              </optgroup>
             </select>
           </div>
 

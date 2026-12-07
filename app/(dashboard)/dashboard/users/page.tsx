@@ -6,6 +6,32 @@ import { getSession } from "@/lib/auth/session";
 import { prisma } from "@/lib/db";
 import { isOwnerOrAdminSession } from "@/lib/auth/access";
 import { PERMISSION_DEFINITIONS } from "@/lib/auth/permissions";
+import Link from "next/link";
+import { accountKind, companyAccountLabel } from "@/lib/users/account-kind";
+import { CompanyAccountsList, type CompanyAccountRow } from "@/components/users/company-accounts-list";
+
+/** Accounts created from inside companies and branches, grouped for their own tab. */
+async function loadCompanyAccounts(): Promise<CompanyAccountRow[]> {
+  const users = await prisma.user.findMany({
+    select: {
+      id: true, nameAr: true, email: true, isActive: true, accountType: true, createdAt: true,
+      roles: { select: { companyId: true, role: { select: { name: true } }, company: { select: { nameAr: true } } } },
+      branchAccess: { select: { branch: { select: { nameAr: true } } } },
+      employee: { select: { companyId: true, company: { select: { nameAr: true } }, branch: { select: { nameAr: true } } } },
+    },
+    orderBy: { nameAr: "asc" },
+  });
+  return users.filter((u) => accountKind(u) === "COMPANY").map((u) => {
+    const role = u.roles.find((r) => r.companyId);
+    return {
+      id: u.id, nameAr: u.nameAr, email: u.email, isActive: u.isActive, createdAt: u.createdAt,
+      label: companyAccountLabel(u),
+      companyId: role?.companyId ?? u.employee?.companyId ?? null,
+      companyName: role?.company?.nameAr ?? u.employee?.company?.nameAr ?? "بدون شركة",
+      branchName: u.branchAccess[0]?.branch.nameAr ?? u.employee?.branch?.nameAr ?? null,
+    };
+  });
+}
 
 type UserManagementProps = ComponentProps<typeof UserManagement>;
 type UsersPageData = [
@@ -31,7 +57,7 @@ async function loadUsersPageData(): Promise<UsersPageData> {
         include: {
           roles: {
             include: {
-              role: { select: { nameAr: true } },
+              role: { select: { nameAr: true, name: true } },
               company: { select: { nameAr: true } },
             },
           },
@@ -106,7 +132,7 @@ async function loadUsersPageData(): Promise<UsersPageData> {
         include: {
           roles: {
             include: {
-              role: { select: { nameAr: true } },
+              role: { select: { nameAr: true, name: true } },
               company: { select: { nameAr: true } },
             },
           },
@@ -164,12 +190,18 @@ async function loadUsersPageData(): Promise<UsersPageData> {
   }
 }
 
-export default async function UsersPage() {
+export default async function UsersPage({ searchParams }: { searchParams: Promise<{ view?: string }> }) {
   const session = await getSession();
   if (!session) redirect("/login");
   if (!isOwnerOrAdminSession(session)) redirect("/dashboard");
 
-  const [users, roles, companies, permissions, granularPermissionsEnabled] = await loadUsersPageData();
+  const view = (await searchParams).view === "companies" ? "companies" : "management";
+  const [allUsers, roles, companies, permissions, granularPermissionsEnabled] = await loadUsersPageData();
+  // Group management staff only; company and branch accounts have their own tab.
+  // The query returns accountType and role names even though the component type does not list them.
+  const users = allUsers.filter((u) => accountKind(u as unknown as Parameters<typeof accountKind>[0]) === "MANAGEMENT");
+  const companyAccounts = await loadCompanyAccounts();
+  const tab = (active: boolean) => active ? "rounded-full bg-primary px-4 py-2 text-sm font-bold text-primary-foreground" : "rounded-full border px-4 py-2 text-sm";
 
   return (
     <div>
@@ -177,15 +209,19 @@ export default async function UsersPage() {
         title="إدارة المستخدمين"
         subtitle="إنشاء المستخدمين، تقييد الوصول، وإدارة كلمات المرور والصلاحيات المباشرة."
       />
-      <div className="page-container">
-        <UserManagement
+      <div className="page-container space-y-4">
+        <nav className="flex flex-wrap gap-2" aria-label="نوع الحسابات">
+          <Link href="/dashboard/users" className={tab(view === "management")} aria-current={view === "management" ? "page" : undefined}>إدارة المجموعة ({users.length})</Link>
+          <Link href="/dashboard/users?view=companies" className={tab(view === "companies")} aria-current={view === "companies" ? "page" : undefined}>حسابات الشركات والفروع ({companyAccounts.length})</Link>
+        </nav>
+        {view === "companies" ? <CompanyAccountsList rows={companyAccounts} /> : <UserManagement
           users={users}
           roles={roles}
           companies={companies}
           permissions={permissions}
           canManagePasswords
           granularPermissionsEnabled={granularPermissionsEnabled}
-        />
+        />}
       </div>
     </div>
   );
