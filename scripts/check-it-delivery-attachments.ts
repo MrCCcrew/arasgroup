@@ -42,9 +42,35 @@ async function main() {
 
   // Files uploaded to Al Wadi for these people by civil id in another record (not archived copies).
   const civils = employees.map((e) => e.civilId).filter((c): c is string => !!c);
-  const others = await prisma.employee.findMany({ where: { civilId: { in: civils }, companyId: { not: TARGET } }, select: { id: true, nameAr: true, companyId: true, isDeleted: true } });
+  const others = await prisma.employee.findMany({ where: { civilId: { in: civils }, companyId: { not: TARGET } }, select: { id: true, nameAr: true, companyId: true, isDeleted: true, civilId: true } });
   const otherFiles = others.length ? await prisma.attachment.count({ where: { deletedAt: null, OR: [{ entityId: { in: others.map((o) => o.id) } }, { refId: { in: others.map((o) => o.id) } }] } }) : 0;
   console.log(`\n# نفس الأرقام المدنية في شركات تانية: ${others.length} سجل، عليهم ${otherFiles} مرفق`);
+  const companies = new Map((await prisma.company.findMany({ where: { id: { in: [...new Set(others.map((o) => o.companyId))] } }, select: { id: true, nameAr: true } })).map((c) => [c.id, c.nameAr]));
+  const live = others.filter((o) => !o.isDeleted);
+  console.log(`- منهم مؤرشفين (نسخ الدمج): ${others.length - live.length}، وشغالين في شركات تانية: ${live.length}`);
+  for (const o of live) {
+    const n = await prisma.attachment.count({ where: { deletedAt: null, OR: [{ entityId: o.id }, { refId: o.id }] } });
+    console.log(`  - ${o.nameAr} — ${companies.get(o.companyId)}${n ? ` — ${n} مرفق` : ""}`);
+  }
+  for (const o of others.filter((x) => x.isDeleted)) {
+    const n = await prisma.attachment.count({ where: { deletedAt: null, OR: [{ entityId: o.id }, { refId: o.id }] } });
+    if (n) console.log(`  - (مؤرشف) ${o.nameAr} — ${companies.get(o.companyId)} — ${n} مرفق`);
+  }
+
+  // Same name twice inside IT Delivery (any status), e.g. an old inactive record plus a moved one.
+  const all = await prisma.employee.findMany({ where: { companyId: TARGET, isDeleted: false }, select: { id: true, nameAr: true, civilId: true, isActive: true, employeeNumber: true, createdAt: true, residencyExpiry: true, licenseId: true, driver: { select: { id: true } } } });
+  const nm = (x: string) => x.replace(/[أإآ]/g, "ا").replace(/ى/g, "ي").replace(/ة/g, "ه").replace(/\s+/g, " ").trim();
+  const byName = new Map<string, typeof all>();
+  for (const e of all) byName.set(nm(e.nameAr), [...(byName.get(nm(e.nameAr)) ?? []), e]);
+  const twins = [...byName.values()].filter((g) => g.length > 1);
+  console.log(`\n# أسماء متكررة جوه اي تي ديليفري (أي حالة): ${twins.length}`);
+  for (const g of twins) {
+    console.log(`- ${g[0].nameAr}:`);
+    for (const e of g) {
+      const n = await prisma.attachment.count({ where: { deletedAt: null, OR: [{ entityId: e.id }, { refId: e.id }] } });
+      console.log(`  · ${e.isActive ? "نشط" : "معطّل"}، مدني ${e.civilId ? "…" + e.civilId.replace(/\D/g, "").slice(-4) + " (" + e.civilId.replace(/\D/g, "").length + " رقم)" : "—"}، رقم ${e.employeeNumber ?? "—"}، ${e.driver ? "سائق" : "مش سائق"}، إقامة ${e.residencyExpiry?.toISOString().slice(0, 10) ?? "—"}، اتسجل ${e.createdAt.toISOString().slice(0, 10)}، ${n} مرفق`);
+    }
+  }
 }
 
 main().catch((e) => { console.error(e); process.exitCode = 1; }).finally(() => prisma.$disconnect());
