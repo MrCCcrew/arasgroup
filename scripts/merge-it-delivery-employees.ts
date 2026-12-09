@@ -79,7 +79,7 @@ async function main() {
   const pairs = fromWadi.filter((w) => byCivil.has(norm(w.civilId))).map((w) => ({ w, it: byCivil.get(norm(w.civilId))! }));
   console.log(`\n## الموظفين المكررين: ${pairs.length}`);
   let nums = 0, res = 0, files = 0, kept = 0;
-  for (const { w, it } of pairs) {
+  const mergePair = async (it: { id: string; nameAr: string; civilId: string | null; employeeNumber: string | null; residencyExpiry: Date | null; branchId: string | null; licenseId: string | null }, w: { id: string; civilId: string | null; employeeNumber: string | null; residencyExpiry: Date | null; notes: string | null; _count: unknown }, extra = "") => {
     const data: Prisma.EmployeeUpdateInput = {};
     const notes: string[] = [];
     if (!it.employeeNumber && w.employeeNumber) { data.employeeNumber = w.employeeNumber; notes.push(`رقم الموظف ← ${w.employeeNumber}`); nums++; }
@@ -102,7 +102,7 @@ async function main() {
     const counts = { ...(w._count as unknown as Record<string, number>), licenseAssignments: 0 };
     const h = history(counts);
     if (h) { notes.push(`سجلات على نسخة الوادي تفضل في دفاتره: ${h}`); kept++; }
-    console.log(`- ${it.nameAr} (مدني ${tail(it.civilId)}): ${notes.length ? notes.join("؛ ") : "مفيش بيانات تتنقل"} → نسخة الوادي تتأرشف`);
+    console.log(`- ${it.nameAr} (مدني ${tail(it.civilId)}${extra}): ${notes.length ? notes.join("؛ ") : "مفيش بيانات تتنقل"} → نسخة الوادي تتأرشف`);
 
     if (APPLY) {
       await prisma.$transaction(async (tx) => {
@@ -117,7 +117,8 @@ async function main() {
         });
       });
     }
-  }
+  };
+  for (const { w, it } of pairs) await mergePair(it, w);
   console.log(`= ${pairs.length} موظف: رقم موظف ${nums}، تاريخ إقامة ${res}، مرفقات ${files}${kept ? `، و${kept} نسخة عليها سجلات مالية بتفضل في دفاتر الوادي` : ""}`);
 
   // ---- 2) Al Wadi employees with no IT Delivery copy -----------------------------
@@ -150,6 +151,29 @@ async function main() {
       });
     }
   }
+
+  // ---- 3) same person twice inside IT Delivery under a mistyped civil id -----------
+  // (e.g. the Al Wadi copy had an extra digit, so it was moved instead of merged).
+  // Same Arabic name AND same main license AND same residency expiry. The driver record /
+  // the fuller record is the base.
+  const nm = (x: string) => x.replace(/[أإآ]/g, "ا").replace(/ى/g, "ي").replace(/ة/g, "ه").replace(/\s+/g, " ").trim();
+  const current = await prisma.employee.findMany({
+    where: { companyId: TARGET, isDeleted: false },
+    include: { driver: { select: { id: true } }, _count: { select: COUNTS } },
+    orderBy: { createdAt: "asc" },
+  });
+  const groups = new Map<string, typeof current>();
+  for (const e of current) { const k = `${nm(e.nameAr)}|${e.licenseId ?? ""}|${day(e.residencyExpiry)}`; groups.set(k, [...(groups.get(k) ?? []), e]); }
+  const twins = [...groups.values()].filter((g) => g.length === 2);
+  console.log(`\n## نفس الموظف مرتين في اي تي ديليفري برقم مدني مختلف: ${twins.length}`);
+  const filled = (e: (typeof current)[number]) => Object.values(e).filter((v) => v !== null && v !== "").length;
+  for (const g of twins) {
+    const [it, w] = [...g].sort((a, b) => Number(!!b.driver) - Number(!!a.driver) || filled(b) - filled(a) || +a.createdAt - +b.createdAt);
+    if (w.driver) { console.log(`- ${it.nameAr}: ⚠ النسختين عليهم بيانات سائق — اتخطّى، محتاج مراجعة يدوية`); continue; }
+    await mergePair(it, w, ` — النسخة التانية مدني ${tail(w.civilId)} (${norm(w.civilId).length} رقم)`);
+  }
+  const triples = [...groups.values()].filter((g) => g.length > 2);
+  if (triples.length) console.log(`⚠ ${triples.length} اسم متكرر أكتر من مرتين — اتخطّى: ${triples.map((g) => g[0].nameAr).join("، ")}`);
 
   console.log(`\nDONE${APPLY ? "" : " — تجربة بس، مفيش أي تعديل"}`);
 }
