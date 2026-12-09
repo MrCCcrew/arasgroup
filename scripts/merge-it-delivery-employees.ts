@@ -84,7 +84,12 @@ async function main() {
     const notes: string[] = [];
     if (!it.employeeNumber && w.employeeNumber) { data.employeeNumber = w.employeeNumber; notes.push(`رقم الموظف ← ${w.employeeNumber}`); nums++; }
     else if (it.employeeNumber && w.employeeNumber && it.employeeNumber !== w.employeeNumber) notes.push(`رقم الموظف يفضل ${it.employeeNumber} (الوادي: ${w.employeeNumber})`);
-    if (w.residencyExpiry && (!it.residencyExpiry || w.residencyExpiry > it.residencyExpiry)) {
+    // Same year with day and month swapped (e.g. 2027-03-05 / 2027-05-03) is a data-entry slip
+    // in one of the two copies, not a renewal: never pick "the later" one automatically.
+    const swapped = (a: Date, b: Date) => a.getUTCFullYear() === b.getUTCFullYear() && a.getUTCMonth() + 1 === b.getUTCDate() && a.getUTCDate() === b.getUTCMonth() + 1 && +a !== +b;
+    if (w.residencyExpiry && it.residencyExpiry && swapped(w.residencyExpiry, it.residencyExpiry)) {
+      notes.push(`⚠ انتهاء الإقامة يفضل ${day(it.residencyExpiry)} — الوادي ${day(w.residencyExpiry)}: اليوم والشهر مقلوبين في واحدة منهم، راجعه من صورة الإقامة`);
+    } else if (w.residencyExpiry && (!it.residencyExpiry || w.residencyExpiry > it.residencyExpiry)) {
       data.residencyExpiry = w.residencyExpiry; notes.push(`انتهاء الإقامة ${day(it.residencyExpiry)} ← ${day(w.residencyExpiry)}`); res++;
     } else if (w.residencyExpiry && it.residencyExpiry && +w.residencyExpiry !== +it.residencyExpiry) {
       notes.push(`انتهاء الإقامة يفضل ${day(it.residencyExpiry)} (الوادي أقدم: ${day(w.residencyExpiry)})`);
