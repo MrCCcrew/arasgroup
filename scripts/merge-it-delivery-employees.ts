@@ -163,17 +163,33 @@ async function main() {
     orderBy: { createdAt: "asc" },
   });
   const groups = new Map<string, typeof current>();
-  for (const e of current) { const k = `${nm(e.nameAr)}|${e.licenseId ?? ""}|${day(e.residencyExpiry)}`; groups.set(k, [...(groups.get(k) ?? []), e]); }
+  // Same name inside IT Delivery. (First run also required the same license and residency
+  // date; two inactive pairs differ there, so the name alone decides — review the dry run.)
+  for (const e of current) { const k = nm(e.nameAr); groups.set(k, [...(groups.get(k) ?? []), e]); }
   const twins = [...groups.values()].filter((g) => g.length === 2);
-  console.log(`\n## نفس الموظف مرتين في اي تي ديليفري برقم مدني مختلف: ${twins.length}`);
+  console.log(`\n## نفس الاسم مرتين في اي تي ديليفري: ${twins.length}`);
   const filled = (e: (typeof current)[number]) => Object.values(e).filter((v) => v !== null && v !== "").length;
   for (const g of twins) {
     const [it, w] = [...g].sort((a, b) => Number(!!b.driver) - Number(!!a.driver) || filled(b) - filled(a) || +a.createdAt - +b.createdAt);
     if (w.driver) { console.log(`- ${it.nameAr}: ⚠ النسختين عليهم بيانات سائق — اتخطّى، محتاج مراجعة يدوية`); continue; }
-    await mergePair(it, w, ` — النسخة التانية مدني ${tail(w.civilId)} (${norm(w.civilId).length} رقم)`);
+    await mergePair(it, w, ` — ${it.isActive ? "نشط" : "معطّل"}، النسخة التانية ${w.isActive ? "نشطة" : "معطّلة"}، مدني ${tail(w.civilId)} (${norm(w.civilId).length} رقم)`);
   }
   const triples = [...groups.values()].filter((g) => g.length > 2);
   if (triples.length) console.log(`⚠ ${triples.length} اسم متكرر أكتر من مرتين — اتخطّى: ${triples.map((g) => g[0].nameAr).join("، ")}`);
+
+  // ---- 4) Al Wadi copies of IT Delivery employees that are NOT on an IT license ------
+  // (they never showed in IT Delivery's list, so step 1 did not see them).
+  const itNow = await prisma.employee.findMany({ where: { companyId: TARGET, isDeleted: false }, select: { id: true, nameAr: true, civilId: true, employeeNumber: true, residencyExpiry: true, branchId: true, licenseId: true } });
+  const itByCivil = new Map(itNow.filter((e) => norm(e.civilId)).map((e) => [norm(e.civilId), e]));
+  const wadiCopies = (await prisma.employee.findMany({
+    where: { companyId: SOURCE, isDeleted: false, civilId: { not: null } },
+    include: { _count: { select: COUNTS } },
+  })).filter((w) => itByCivil.has(norm(w.civilId)));
+  console.log(`\n## نسخ في الوادي الفضي لموظفين اي تي ديليفري (مش على ترخيص اي تي): ${wadiCopies.length}`);
+  for (const w of wadiCopies) {
+    const last = await prisma.salaryPayment.findFirst({ where: { employeeId: w.id }, orderBy: [{ batch: { year: "desc" } }, { batch: { month: "desc" } }], select: { batch: { select: { year: true, month: true } } } });
+    await mergePair(itByCivil.get(norm(w.civilId))!, w, `${w.isActive ? "" : " — نسخة الوادي معطّلة"}${last ? ` — ⚠ آخر راتب من الوادي ${last.batch.year}-${last.batch.month}` : ""}`);
+  }
 
   console.log(`\nDONE${APPLY ? "" : " — تجربة بس، مفيش أي تعديل"}`);
 }

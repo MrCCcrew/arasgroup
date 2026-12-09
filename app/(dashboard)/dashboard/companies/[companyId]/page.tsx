@@ -171,15 +171,19 @@ export default async function CompanyDashboardPage({ params }: Props) {
       : Promise.resolve([]),
   ]);
 
-  // عدد الموظفين في التراخيص الرئيسية والفرعية
-  const [empInMainLicenses, empInSubLicenses] = await Promise.all([
-    prisma.employeeLicenseAssignment.count({
-      where: { license: { companyId, isMainLicense: true, status: { not: "CANCELLED" } } },
-    }),
-    prisma.employeeLicenseAssignment.count({
-      where: { license: { companyId, isMainLicense: false, status: { not: "CANCELLED" } } },
-    }),
-  ]);
+  // عدد الموظفين في التراخيص الرئيسية والفرعية: الموظف المسجّل على الترخيص نفسه
+  // (ترخيصه الأساسي) أو المعيّن عليه تعيين إضافي — كل موظف يتحسب مرة واحدة.
+  const employeesOnLicenses = (isMainLicense: boolean) => {
+    const licenseWhere = { companyId, isMainLicense, status: { not: "CANCELLED" as const } };
+    return prisma.employee.count({
+      where: {
+        isActive: true,
+        isDeleted: false,
+        OR: [{ license: licenseWhere }, { licenseAssignments: { some: { license: licenseWhere } } }],
+      },
+    });
+  };
+  const [empInMainLicenses, empInSubLicenses] = await Promise.all([employeesOnLicenses(true), employeesOnLicenses(false)]);
 
   type RecentJournalEntryRow = typeof recentJEs[number];
   type ExpiringResidencyRow = typeof expiringResidencies[number];
