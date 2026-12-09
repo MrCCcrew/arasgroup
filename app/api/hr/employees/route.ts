@@ -4,7 +4,7 @@ import { prisma } from "@/lib/db";
 import { assertCompanyAccess, assertPermission, requireRequestSession } from "@/lib/auth/access";
 import { getAccessibleBranchIds } from "@/lib/auth/permissions";
 import { allowsCrossCompanyLicenses, getAllowedEmployeeTypes } from "@/lib/hr/company-employee-rules";
-import { employeeCompanyScope } from "@/lib/hr/employee-list";
+import { employeeCompanyScope, payrollEmployeeScope } from "@/lib/hr/employee-list";
 
 const employeeSchema = z.object({
   companyId: z.string(),
@@ -106,14 +106,7 @@ export async function GET(request: NextRequest) {
         isDeleted: false,
         AND: [
           payrollScope
-            ? {
-                OR: [
-                  { residencyLicense: { companyId } },
-                  // Legacy employees without a residency license remain paid by
-                  // their directly assigned company until their sponsorship is entered.
-                  { companyId, residencyLicenseId: null },
-                ],
-              }
+            ? payrollEmployeeScope(companyId)
             : employeeCompanyScope(companyId, branchIds),
           ...(payrollScope && branchIds.length ? [{ OR: [{ branchId: { in: branchIds } }, { branchId: null }] }] : []),
         ],

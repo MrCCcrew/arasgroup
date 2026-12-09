@@ -35,6 +35,16 @@ export function employeeListParams(filters: EmployeeListFilters): URLSearchParam
  * a license belonging to another company.  This scope lets both companies see
  * that same person without creating a second Employee record.
  */
+/**
+ * Who a company's payroll covers: the employees who WORK in it (their company), wherever
+ * their residency is sponsored. An employee whose residency is on another company's
+ * license is paid by the company they work in, and is not in the sponsor's payroll, so
+ * nobody can be paid twice.
+ */
+export function payrollEmployeeScope(companyId: string): Prisma.EmployeeWhereInput {
+  return { companyId };
+}
+
 export function employeeCompanyScope(companyId: string, branchIds: string[] = []): Prisma.EmployeeWhereInput {
   const companyScope: Prisma.EmployeeWhereInput = {
     OR: [

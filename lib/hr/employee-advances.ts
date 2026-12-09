@@ -1,3 +1,4 @@
+import { payrollEmployeeScope } from "@/lib/hr/employee-list";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
@@ -88,17 +89,12 @@ export async function prepareAdvanceSalary(tx: Prisma.TransactionClient, company
   const employees = await tx.employee.count({ where: {
     id: { in: ids }, isDeleted: false,
     AND: [
-      {
-        OR: [
-          { residencyLicense: { companyId } },
-          // Until a residency is recorded, legacy employees are paid by their direct company.
-          { companyId, residencyLicenseId: null },
-        ],
-      },
+      // Payroll follows where the employee works, not who sponsors the residency.
+      payrollEmployeeScope(companyId),
       ...(branchIds.length ? [{ OR: [{ branchId: { in: branchIds } }, { branchId: null }] }] : []),
     ],
   } });
-  if (employees !== ids.length) throw new Error("أحد الموظفين لا تتبع إقامته للشركة المختارة أو خارج صلاحياتك");
+  if (employees !== ids.length) throw new Error("أحد الموظفين لا يعمل في الشركة المختارة أو خارج صلاحياتك");
   // Payroll rules are enforced here (not merely in the browser) so every
   // salary creation/edit path produces the same result for order-rate drivers.
   const driverConfigs = await tx.driver.findMany({

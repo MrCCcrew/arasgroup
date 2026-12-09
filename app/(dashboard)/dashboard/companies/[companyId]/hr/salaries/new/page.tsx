@@ -105,8 +105,8 @@ export default function NewSalaryBatchPage() {
 
   // تحميل الموظفين مرة واحدة
   useEffect(() => {
-    // Payroll belongs to the company sponsoring the residency, not merely the
-    // company where the employee happens to work.
+    // Payroll belongs to the company the employee works in, wherever the
+    // residency is sponsored (see payrollEmployeeScope).
     fetch(`/api/hr/employees?companyId=${companyId}&active=true&payrollScope=residency`)
       .then((response) => response.json())
       .then((payload) => {
