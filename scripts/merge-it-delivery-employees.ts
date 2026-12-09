@@ -94,13 +94,20 @@ async function main() {
     const stay = att.length - movable.length;
     if (movable.length) { notes.push(`${movable.length} مرفق يتنقل`); files += movable.length; }
     if (stay) notes.push(`${stay} مرفق رواتب يفضل مع النسخة القديمة`);
-    const h = history(w._count as unknown as Record<string, number>);
+    // Extra license assignments follow the employee (they are not financial records).
+    const itLicenses = new Set((await prisma.employeeLicenseAssignment.findMany({ where: { employeeId: it.id }, select: { licenseId: true } })).map((x) => x.licenseId));
+    const wAssign = await prisma.employeeLicenseAssignment.findMany({ where: { employeeId: w.id }, select: { id: true, licenseId: true, license: { select: { licenseNumber: true } } } });
+    const moveAssign = wAssign.filter((x) => !itLicenses.has(x.licenseId) && x.licenseId !== it.licenseId);
+    if (moveAssign.length) notes.push(`تعيين إضافي يتنقل: ${moveAssign.map((x) => x.license.licenseNumber).join("، ")}`);
+    const counts = { ...(w._count as unknown as Record<string, number>), licenseAssignments: 0 };
+    const h = history(counts);
     if (h) { notes.push(`سجلات على نسخة الوادي تفضل في دفاتره: ${h}`); kept++; }
     console.log(`- ${it.nameAr} (مدني ${tail(it.civilId)}): ${notes.length ? notes.join("؛ ") : "مفيش بيانات تتنقل"} → نسخة الوادي تتأرشف`);
 
     if (APPLY) {
       await prisma.$transaction(async (tx) => {
         if (Object.keys(data).length) await tx.employee.update({ where: { id: it.id }, data });
+        if (moveAssign.length) await tx.employeeLicenseAssignment.updateMany({ where: { id: { in: moveAssign.map((x) => x.id) } }, data: { employeeId: it.id } });
         for (const a of movable) {
           await tx.attachment.update({ where: { id: a.id }, data: { companyId: TARGET, branchId: it.branchId ?? null, entityType: "EMPLOYEE", entityId: it.id, ...(a.refId === w.id ? { refId: it.id } : {}) } });
         }
