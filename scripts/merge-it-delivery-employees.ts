@@ -1,0 +1,152 @@
+/**
+ * Merges the employees of "اي تي ديليفري" that are recorded twice: once in IT Delivery
+ * itself (the full, current record) and once still on Al Wadi Al Fiddi (the old system
+ * that held every license). Matched by civil id.
+ *
+ *   - IT Delivery's record is the base and keeps all of its data.
+ *   - From the Al Wadi copy it takes, only where IT Delivery's is empty:
+ *       employee number. Residency expiry: the later of the two dates.
+ *   - The Al Wadi copy's attachments move to the IT Delivery record.
+ *   - The Al Wadi copy is then archived (isDeleted, inactive, with a note). It is not erased,
+ *     so any salary/advance history it carries stays intact in Al Wadi's books.
+ *
+ * Al Wadi employees shown in IT Delivery (through an IT Delivery license) that have no IT
+ * Delivery copy are moved to IT Delivery with their attachments.
+ *
+ *   npx tsx scripts/merge-it-delivery-employees.ts            -> dry run (changes nothing)
+ *   RESTRUCTURE_CONFIRM=<db> npx tsx scripts/merge-it-delivery-employees.ts --apply
+ * Idempotent: archived copies and moved employees are not picked up again.
+ */
+import { PrismaClient, type Prisma } from "@prisma/client";
+import { employeeCompanyScope } from "../lib/hr/employee-list";
+
+const prisma = new PrismaClient();
+const APPLY = process.argv.includes("--apply");
+const TARGET = "co-it-delivery";
+const SOURCE = "co-silver-valley";
+const MERGED_NOTE = "مدموج في موظف اي تي ديليفري";
+// Payroll history files belong to the financial records, which stay with the archived copy.
+const PAYROLL_MODULES = ["END_OF_SERVICE", "LEAVE_PAY"];
+
+const norm = (s: string | null | undefined) => (s ?? "").replace(/\D/g, "");
+const day = (d: Date | null | undefined) => (d ? d.toISOString().slice(0, 10) : "—");
+const tail = (s: string | null | undefined) => (s ? `…${norm(s).slice(-4)}` : "—");
+
+async function attachmentsOf(employeeId: string) {
+  return prisma.attachment.findMany({
+    where: { deletedAt: null, OR: [{ entityType: "EMPLOYEE", entityId: employeeId }, { entityType: null, refId: employeeId }, { entityId: employeeId }] },
+    select: { id: true, refModule: true, refId: true, companyId: true },
+  });
+}
+
+const COUNTS = {
+  salaryPayments: true, salaryItems: true, employeeAdvances: true, expenses: true, endOfServiceCalcs: true,
+  leavePayCalcs: true, managerSalaryLines: true, deliveryInvoices: true, violations: true, assetCustodies: true,
+  tickets: true, licenseAssignments: true, investorAccountAgreements: true, claimBeneficiaries: true, assignedVehicles: true,
+} as const;
+const COUNT_LABELS: Record<keyof typeof COUNTS, string> = {
+  salaryPayments: "دفعات رواتب", salaryItems: "بنود رواتب", employeeAdvances: "سلف", expenses: "مصروفات",
+  endOfServiceCalcs: "نهاية خدمة", leavePayCalcs: "بدل إجازة", managerSalaryLines: "رواتب مدير", deliveryInvoices: "فواتير توصيل",
+  violations: "مخالفات", assetCustodies: "عهد", tickets: "تذاكر", licenseAssignments: "تعيين على تراخيص",
+  investorAccountAgreements: "اتفاقيات مستثمر", claimBeneficiaries: "مطالبات مستثمر", assignedVehicles: "سيارات",
+};
+const history = (c: Record<string, number>) =>
+  (Object.keys(COUNTS) as (keyof typeof COUNTS)[]).filter((k) => c[k] > 0).map((k) => `${COUNT_LABELS[k]} ${c[k]}`).join("، ");
+
+async function main() {
+  const db = (process.env.DATABASE_URL ?? "").split("/").pop()?.split("?")[0] ?? "";
+  console.log(`# دمج موظفين اي تي ديليفري المكررين — ${APPLY ? "تنفيذ" : "تجربة (من غير أي تعديل)"} — قاعدة ${db}`);
+  if (APPLY && process.env.RESTRUCTURE_CONFIRM !== db) throw new Error(`Safety stop: set RESTRUCTURE_CONFIRM=${db} to apply on this database`);
+
+  const target = await prisma.company.findUniqueOrThrow({ where: { id: TARGET }, select: { id: true, nameAr: true } });
+  const inScope = await prisma.employee.findMany({
+    where: { isDeleted: false, AND: [employeeCompanyScope(TARGET)] },
+    include: {
+      license: { select: { licenseNumber: true, companyId: true } },
+      residencyLicense: { select: { licenseNumber: true, companyId: true } },
+      workPermitLicense: { select: { licenseNumber: true, companyId: true } },
+      licenseAssignments: { select: { license: { select: { licenseNumber: true, companyId: true } } } },
+      _count: { select: COUNTS },
+    },
+  });
+  const own = inScope.filter((e) => e.companyId === TARGET);
+  const fromWadi = inScope.filter((e) => e.companyId === SOURCE);
+  const others = inScope.filter((e) => e.companyId !== TARGET && e.companyId !== SOURCE);
+  const byCivil = new Map(own.filter((e) => norm(e.civilId)).map((e) => [norm(e.civilId), e]));
+  console.log(`${target.nameAr}: ${own.length} موظف في الشركة، و${fromWadi.length} ظاهرين من الوادي الفضي${others.length ? `، و${others.length} من شركات تانية (مش هنلمسهم)` : ""}`);
+
+  // ---- 1) duplicates ------------------------------------------------------------
+  const pairs = fromWadi.filter((w) => byCivil.has(norm(w.civilId))).map((w) => ({ w, it: byCivil.get(norm(w.civilId))! }));
+  console.log(`\n## الموظفين المكررين: ${pairs.length}`);
+  let nums = 0, res = 0, files = 0, kept = 0;
+  for (const { w, it } of pairs) {
+    const data: Prisma.EmployeeUpdateInput = {};
+    const notes: string[] = [];
+    if (!it.employeeNumber && w.employeeNumber) { data.employeeNumber = w.employeeNumber; notes.push(`رقم الموظف ← ${w.employeeNumber}`); nums++; }
+    else if (it.employeeNumber && w.employeeNumber && it.employeeNumber !== w.employeeNumber) notes.push(`رقم الموظف يفضل ${it.employeeNumber} (الوادي: ${w.employeeNumber})`);
+    if (w.residencyExpiry && (!it.residencyExpiry || w.residencyExpiry > it.residencyExpiry)) {
+      data.residencyExpiry = w.residencyExpiry; notes.push(`انتهاء الإقامة ${day(it.residencyExpiry)} ← ${day(w.residencyExpiry)}`); res++;
+    } else if (w.residencyExpiry && it.residencyExpiry && +w.residencyExpiry !== +it.residencyExpiry) {
+      notes.push(`انتهاء الإقامة يفضل ${day(it.residencyExpiry)} (الوادي أقدم: ${day(w.residencyExpiry)})`);
+    }
+    const att = await attachmentsOf(w.id);
+    const movable = att.filter((a) => !PAYROLL_MODULES.includes(a.refModule));
+    const stay = att.length - movable.length;
+    if (movable.length) { notes.push(`${movable.length} مرفق يتنقل`); files += movable.length; }
+    if (stay) notes.push(`${stay} مرفق رواتب يفضل مع النسخة القديمة`);
+    const h = history(w._count as unknown as Record<string, number>);
+    if (h) { notes.push(`سجلات على نسخة الوادي تفضل في دفاتره: ${h}`); kept++; }
+    console.log(`- ${it.nameAr} (مدني ${tail(it.civilId)}): ${notes.length ? notes.join("؛ ") : "مفيش بيانات تتنقل"} → نسخة الوادي تتأرشف`);
+
+    if (APPLY) {
+      await prisma.$transaction(async (tx) => {
+        if (Object.keys(data).length) await tx.employee.update({ where: { id: it.id }, data });
+        for (const a of movable) {
+          await tx.attachment.update({ where: { id: a.id }, data: { companyId: TARGET, branchId: it.branchId ?? null, entityType: "EMPLOYEE", entityId: it.id, ...(a.refId === w.id ? { refId: it.id } : {}) } });
+        }
+        await tx.employee.update({
+          where: { id: w.id },
+          data: { isDeleted: true, deletedAt: new Date(), isActive: false, notes: [w.notes, `${MERGED_NOTE} (${it.id})`].filter(Boolean).join(" — ").slice(0, 2000) },
+        });
+      });
+    }
+  }
+  console.log(`= ${pairs.length} موظف: رقم موظف ${nums}، تاريخ إقامة ${res}، مرفقات ${files}${kept ? `، و${kept} نسخة عليها سجلات مالية بتفضل في دفاتر الوادي` : ""}`);
+
+  // ---- 2) Al Wadi employees with no IT Delivery copy -----------------------------
+  const singles = fromWadi.filter((w) => !byCivil.has(norm(w.civilId)));
+  console.log(`\n## موظفين الوادي اللي ملهمش نسخة في اي تي ديليفري: ${singles.length} → يتنقلوا`);
+  for (const w of singles) {
+    const how = [
+      w.license?.companyId === TARGET ? `ترخيص ${w.license.licenseNumber}` : null,
+      w.residencyLicense?.companyId === TARGET ? `إقامة على ${w.residencyLicense.licenseNumber}` : null,
+      w.workPermitLicense?.companyId === TARGET ? `إذن عمل على ${w.workPermitLicense.licenseNumber}` : null,
+      ...w.licenseAssignments.filter((a) => a.license.companyId === TARGET).map((a) => `تعيين إضافي على ${a.license.licenseNumber}`),
+    ].filter(Boolean).join("، ");
+    const elsewhere = [w.license, w.residencyLicense, w.workPermitLicense, ...w.licenseAssignments.map((a) => a.license)]
+      .filter((l): l is { licenseNumber: string; companyId: string } => !!l && l.companyId !== TARGET).map((l) => l.licenseNumber);
+    if (norm(w.civilId) && (await prisma.employee.findFirst({ where: { companyId: TARGET, civilId: w.civilId }, select: { id: true } }))) {
+      console.log(`- ${w.nameAr}: ⚠ رقمه المدني موجود في اي تي ديليفري بصيغة مختلفة — اتخطّى`);
+      continue;
+    }
+    const att = await attachmentsOf(w.id);
+    const h = history(w._count as unknown as Record<string, number>);
+    console.log(`- ${w.nameAr} (مدني ${tail(w.civilId)}، رقم ${w.employeeNumber ?? "—"}): مربوط بـ ${how || "—"}${elsewhere.length ? `؛ ⚠ وكمان على تراخيص بره اي تي: ${[...new Set(elsewhere)].join("، ")}` : ""}؛ ${att.length} مرفق${h ? `؛ سجلات: ${h}` : ""}`);
+    if (APPLY) {
+      const position = w.positionId ? await prisma.employeePosition.findUnique({ where: { id: w.positionId }, select: { companyId: true } }) : null;
+      await prisma.$transaction(async (tx) => {
+        await tx.employee.update({
+          where: { id: w.id },
+          data: { companyId: TARGET, branchId: null, ...(position && position.companyId !== TARGET ? { positionId: null } : {}) },
+        });
+        if (att.length) await tx.attachment.updateMany({ where: { id: { in: att.map((a) => a.id) } }, data: { companyId: TARGET, branchId: null } });
+      });
+    }
+  }
+
+  console.log(`\nDONE${APPLY ? "" : " — تجربة بس، مفيش أي تعديل"}`);
+}
+
+main()
+  .catch((e) => { console.error(e); process.exitCode = 1; })
+  .finally(() => prisma.$disconnect());
