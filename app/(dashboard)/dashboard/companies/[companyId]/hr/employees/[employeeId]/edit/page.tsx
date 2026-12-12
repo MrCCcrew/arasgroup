@@ -285,7 +285,13 @@ export default function EditEmployeePage() {
       if (branchesPayload.success) setBranches(branchesPayload.data);
       if (licensesPayload.success) setLicenses(licensesPayload.data);
       if (groupPayload.success) setGroupLicenses(groupPayload.data);
-      if (investorsPayload.success) setInvestors(investorsPayload.data);
+      if (investorsPayload.success) {
+        // The employee's current investor may not be linked to this company (e.g. after companies
+        // were split) — keep it selectable so saving does not drop or reject it.
+        const current = employeePayload.success ? (employeePayload.data as { investor?: InvestorLookup | null }).investor : null;
+        const list = investorsPayload.data as InvestorLookup[];
+        setInvestors(current && !list.some((inv) => inv.id === current.id) ? [...list, current] : list);
+      }
       if (positionsPayload.success) setPositions(positionsPayload.data);
 
       if (employeePayload.success) {

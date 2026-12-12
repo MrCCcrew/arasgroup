@@ -86,6 +86,7 @@ export async function GET(_req: NextRequest, { params }: Ctx) {
       where: { id: employeeId, isDeleted: false },
       include: {
         branch: { select: { nameAr: true } },
+        investor: { select: { id: true, nameAr: true, nameEn: true } },
         license: { select: { id: true, commercialNameAr: true, licenseNumber: true, unifiedEntityNumber: true } },
         residencyLicense: { select: { id: true, commercialNameAr: true, licenseNumber: true, unifiedEntityNumber: true } },
         workPermitLicense: { select: { id: true, commercialNameAr: true, licenseNumber: true, unifiedEntityNumber: true } },
@@ -128,7 +129,7 @@ export async function PATCH(request: NextRequest, { params }: Ctx) {
 
     const existingEmployee = await prisma.employee.findUnique({
       where: { id: employeeId },
-      select: { id: true, companyId: true, branchId: true, type: true, isDeleted: true },
+      select: { id: true, companyId: true, branchId: true, type: true, isDeleted: true, investorId: true },
     });
     if (!existingEmployee || existingEmployee.isDeleted) {
       return NextResponse.json({ success: false, error: "الموظف غير موجود" }, { status: 404 });
@@ -284,7 +285,9 @@ export async function PATCH(request: NextRequest, { params }: Ctx) {
       }
     }
 
-    if (investorId) {
+    // Keeping the employee's current investor is always allowed: after companies were split,
+    // an employee can sit in a company the investor is not linked to yet.
+    if (investorId && investorId !== existingEmployee.investorId) {
       const investor = await prisma.investor.findFirst({
         where: { id: investorId, companies: { some: { id: existingEmployee.companyId } } },
         select: { id: true },
