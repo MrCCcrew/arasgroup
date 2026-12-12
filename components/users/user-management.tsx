@@ -95,6 +95,8 @@ interface Props {
   permissions: PermissionOption[];
   canManagePasswords?: boolean;
   granularPermissionsEnabled?: boolean;
+  /** Hide the "create user" form (used where accounts are created elsewhere). */
+  hideCreate?: boolean;
 }
 
 type AccessFlags = {
@@ -222,6 +224,7 @@ export function UserManagement({
   permissions,
   canManagePasswords = false,
   granularPermissionsEnabled = true,
+  hideCreate = false,
 }: Props) {
   const { locale, t } = useLocale();
   const { isModern } = useUiStyle();
@@ -743,7 +746,7 @@ export function UserManagement({
               className="input-field w-full ltr:pl-9 rtl:pr-9"
             />
           </label>
-          <button
+          {!hideCreate && <button
             type="button"
             onClick={() => setCreateOpen((open) => !open)}
             aria-expanded={createOpen}
@@ -751,7 +754,7 @@ export function UserManagement({
           >
             {createOpen ? <X size={16} /> : <Plus size={16} />}
             {createOpen ? text("إغلاق النموذج", "Close form") : text("مستخدم جديد", "New user")}
-          </button>
+          </button>}
         </div>
       ) : null}
 
@@ -762,7 +765,7 @@ export function UserManagement({
         </div>
       ) : null}
 
-      <form onSubmit={handleSubmit} hidden={isModern && !createOpen} className={isModern ? "order-3 section-card space-y-6" : "section-card space-y-6"}>
+      <form onSubmit={handleSubmit} hidden={hideCreate || (isModern && !createOpen)} className={isModern ? "order-3 section-card space-y-6" : "section-card space-y-6"}>
         <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
           <div>
             <h2 className="text-base font-bold">{text("إنشاء مستخدم جديد", "Create New User")}</h2>
@@ -946,7 +949,7 @@ export function UserManagement({
                 );
                 return (
                   <Fragment key={user.id}>
-                    <tr className="align-top transition-colors hover:bg-muted/30">
+                    <tr id={`user-${user.id}`} className="scroll-mt-24 align-top transition-colors hover:bg-muted/30 target:bg-amber-50">
                       <td className="px-4 py-3">
                         <div>
                           <p className="font-medium">{user.nameAr}</p>

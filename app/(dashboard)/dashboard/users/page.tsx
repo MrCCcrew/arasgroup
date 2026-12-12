@@ -203,6 +203,12 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
   // The query returns accountType and role names even though the component type does not list them.
   const users = allUsers.filter((u) => accountKind(u as unknown as Parameters<typeof accountKind>[0]) === "MANAGEMENT");
   const companyAccounts = await loadCompanyAccounts();
+  // Company accounts that are ordinary dashboard users (not portal accounts) get the same
+  // permission editor as management staff, inside the companies tab.
+  const companyUsers = allUsers.filter((u) => {
+    const k = u as unknown as Parameters<typeof accountKind>[0];
+    return k.accountType === "ADMIN" && accountKind(k) === "COMPANY";
+  });
   const tab = (active: boolean) => active ? "rounded-full bg-primary px-4 py-2 text-sm font-bold text-primary-foreground" : "rounded-full border px-4 py-2 text-sm";
 
   return (
@@ -216,7 +222,28 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
           <Link href="/dashboard/users" className={tab(view === "management")} aria-current={view === "management" ? "page" : undefined}>إدارة المجموعة ({users.length})</Link>
           <Link href="/dashboard/users?view=companies" className={tab(view === "companies")} aria-current={view === "companies" ? "page" : undefined}>حسابات الشركات والفروع ({companyAccounts.length})</Link>
         </nav>
-        {view === "companies" ? <CompanyAccountsList rows={companyAccounts} /> : <UserManagement
+        {view === "companies" ? (
+          <>
+            <CompanyAccountsList rows={companyAccounts} editableIds={companyUsers.map((u) => u.id)} />
+            {companyUsers.length > 0 && (
+              <section className="space-y-2">
+                <h2 className="text-base font-bold">صلاحيات حسابات الشركات ({companyUsers.length})</h2>
+                <p className="text-sm text-muted-foreground">
+                  حسابات المستخدمين المربوطين بشركة واحدة: من هنا تعدّل أدوارهم وصلاحياتهم المباشرة والشركة والفرع وكلمة المرور.
+                </p>
+                <UserManagement
+                  users={companyUsers}
+                  roles={roles}
+                  companies={companies}
+                  permissions={permissions}
+                  canManagePasswords
+                  granularPermissionsEnabled={granularPermissionsEnabled}
+                  hideCreate
+                />
+              </section>
+            )}
+          </>
+        ) : <UserManagement
           users={users}
           roles={roles}
           companies={companies}

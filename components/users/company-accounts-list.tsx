@@ -22,7 +22,8 @@ function manageHref(row: CompanyAccountRow) {
   return base;
 }
 
-export function CompanyAccountsList({ rows }: { rows: CompanyAccountRow[] }) {
+export function CompanyAccountsList({ rows, editableIds = [] }: { rows: CompanyAccountRow[]; editableIds?: string[] }) {
+  const editable = new Set(editableIds);
   const byCompany = new Map<string, CompanyAccountRow[]>();
   for (const r of rows) {
     const key = r.companyName;
@@ -60,7 +61,10 @@ export function CompanyAccountsList({ rows }: { rows: CompanyAccountRow[] }) {
                               <td className="p-2 text-muted-foreground" dir="ltr">{r.email}</td>
                               <td className="p-2"><span className="rounded-full bg-muted px-2 py-0.5 text-xs">{r.label}</span></td>
                               <td className="p-2">{r.isActive ? <span className="text-emerald-700">نشط</span> : <span className="text-red-700">موقوف</span>}</td>
-                              <td className="p-2">{href && <Link href={href} className="text-primary underline">إدارة</Link>}</td>
+                              <td className="p-2 space-x-3 rtl:space-x-reverse">
+                                {editable.has(r.id) && <a href={`#user-${r.id}`} className="font-bold text-primary underline">الصلاحيات</a>}
+                                {href && <Link href={href} className="text-primary underline">إدارة</Link>}
+                              </td>
                             </tr>
                           );
                         })}
