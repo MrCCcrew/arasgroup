@@ -206,7 +206,8 @@ export default function EditSalaryBatchPage() {
     async function load() {
       try {
         const [employeesRes, batchRes] = await Promise.all([
-          fetch(`/api/hr/employees?companyId=${companyId}&active=true`),
+          // Same list as a new batch: the employees this company pays.
+          fetch(`/api/hr/employees?companyId=${companyId}&active=true&payrollScope=residency`),
           fetch(`/api/hr/salaries/${batchId}`),
         ]);
 
@@ -245,9 +246,11 @@ export default function EditSalaryBatchPage() {
             const isDriver = DELIVERY_DRIVER_TYPES.includes(employee.type);
 
             if (!payment) {
+              // Not in the saved batch (removed earlier, or joined after it was made): keep it in
+              // the "removed from this batch" list, from where it can be restored.
               return {
                 employeeId: employee.id,
-                included: true,
+                included: false,
                 isDriver,
                 driverId: employee.driver?.id ?? null,
                 baseAmount: (employee.actualSalary ?? employee.baseSalary) != null ? String(employee.actualSalary ?? employee.baseSalary) : "",
