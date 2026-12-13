@@ -1,3 +1,4 @@
+import { companyWorkforce } from "@/lib/companies/workforce";
 import Link from "next/link";
 import { companyTypeLabel } from "@/components/modern/company-meta";
 import { notFound, redirect } from "next/navigation";
@@ -171,12 +172,24 @@ export default async function CompanyDashboardPage({ params }: Props) {
       : Promise.resolve([]),
   ]);
 
-  // الموظفين النشطين على الشركة الرئيسية (من غير فرع) وعلى الفروع — المجموع = إجمالي الموظفين.
-  const activeEmployees = { companyId, isActive: true, isDeleted: false };
-  const [empInMainLicenses, empInSubLicenses] = await Promise.all([
-    prisma.employee.count({ where: { ...activeEmployees, branchId: null } }),
-    prisma.employee.count({ where: { ...activeEmployees, branchId: { not: null } } }),
-  ]);
+  // توزيع الموظفين حسب الإقامة: الشركة الرئيسية، وفروعها، والشركات التابعة ليها.
+  const workforce = await companyWorkforce(companyId);
+  const empInMainLicenses = workforce.main;
+  const empInSubLicenses = workforce.branches;
+  const workforceNote = [
+    workforce.cancelled ? (locale === "en" ? `${workforce.cancelled} on cancelled licenses` : `${workforce.cancelled} على تراخيص ملغية`) : "",
+    workforce.outside ? (locale === "en" ? `${workforce.outside} with residency on other companies` : `${workforce.outside} إقامتهم على شركات تانية`) : "",
+  ].filter(Boolean).join(" · ");
+  const workforceBreakdown = workforce.units.length > 1 || workforceNote ? (
+    <div className="mt-3 flex flex-wrap gap-2 text-xs">
+      {workforce.units.map((u) => (
+        <span key={u.key} className={`rounded-full border px-3 py-1 ${u.kind === "MAIN" ? "border-violet-200 bg-violet-50 text-violet-800" : u.kind === "SUB_COMPANY" ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-indigo-200 bg-indigo-50 text-indigo-800"}`}>
+          {u.kind === "MAIN" ? (locale === "en" ? "Main company" : "الشركة الرئيسية") : u.name}: <b>{u.count}</b>
+        </span>
+      ))}
+      {workforceNote && <span className="rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-amber-800">{workforceNote}</span>}
+    </div>
+  ) : null;
 
   type RecentJournalEntryRow = typeof recentJEs[number];
   type ExpiringResidencyRow = typeof expiringResidencies[number];
@@ -245,8 +258,8 @@ export default async function CompanyDashboardPage({ params }: Props) {
     const typeLabel = companyTypeLabels[locale][company.type as keyof typeof companyTypeLabels.ar] ?? companyTypeLabel(company.type);
     const initial = (companyName.replace(/^\s*(شركة|شركه)\s+/, "").trim() || companyName).charAt(0);
     const kpis: Array<{ label: string; value: number; icon: React.ReactNode; tone?: "warn" | "crit"; href?: string }> = [
-      { label: en ? "Total employees" : "إجمالي الموظفين", value: company._count.employees, icon: <Users size={18} /> },
-      { label: en ? "Branches" : "الفروع", value: company._count.branches, icon: <Building2 size={18} /> },
+      { label: en ? "Total employees" : "إجمالي الموظفين", value: workforce.total, icon: <Users size={18} /> },
+      { label: en ? "Branches" : "الفروع", value: workforce.branchUnits, icon: <Building2 size={18} /> },
       ...(canViewAccounting
         ? [{ label: en ? "Draft entries" : "قيد مسودة", value: unpostedJEs, icon: <Receipt size={18} />, tone: unpostedJEs > 0 ? ("warn" as const) : undefined, href: `/dashboard/companies/${companyId}/accounting/journal-entries` }]
         : []),
@@ -279,9 +292,9 @@ export default async function CompanyDashboardPage({ params }: Props) {
               <h2 className="truncate text-xl font-extrabold" title={companyName}>{companyName}</h2>
               <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-[#5B6577]">
                 <span className="rounded-full bg-[#EEF2FF] px-2.5 py-1 font-bold text-[#3B5BDB]">{typeLabel}</span>
-                <span>{company._count.employees} {en ? "employees" : "موظف"}</span>
+                <span>{workforce.total} {en ? "employees" : "موظف"}</span>
                 <span>•</span>
-                <span>{company._count.branches} {en ? "branches" : "فرع"}</span>
+                <span>{workforce.branchUnits} {en ? "branches" : "فرع"}</span>
                 {company.isActive === false ? <span className="rounded-full bg-[#FEF1EC] px-2.5 py-1 font-bold text-[#B42318]">{en ? "Inactive" : "متوقف"}</span> : null}
               </div>
             </div>
@@ -353,6 +366,7 @@ export default async function CompanyDashboardPage({ params }: Props) {
                 return stat.href ? <Link key={stat.label} href={stat.href} className="block">{body}</Link> : <div key={stat.label}>{body}</div>;
               })}
             </div>
+            {workforceBreakdown}
           </section>
 
           {quickLinks.length > 0 && (
@@ -494,13 +508,13 @@ export default async function CompanyDashboardPage({ params }: Props) {
           <StatCard
             icon={<Users size={20} className="text-blue-600" />}
             iconBg="bg-blue-50"
-            value={String(company._count.employees)}
+            value={String(workforce.total)}
             label={locale === "en" ? "Total employees" : "إجمالي الموظفين"}
           />
           <StatCard
             icon={<Building2 size={20} className="text-green-600" />}
             iconBg="bg-green-50"
-            value={String(company._count.branches)}
+            value={String(workforce.branchUnits)}
             label={locale === "en" ? "Branches" : "الفروع"}
           />
           {canViewAccounting && (
@@ -559,6 +573,7 @@ export default async function CompanyDashboardPage({ params }: Props) {
               href={`/dashboard/companies/${companyId}/licenses`}
             />
           </div>
+          {workforceBreakdown}
         </div>
 
         {/* ── الروابط السريعة ── */}
