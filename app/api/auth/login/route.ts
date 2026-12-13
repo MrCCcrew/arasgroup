@@ -1,3 +1,4 @@
+import { contractingSiteHome } from "@/lib/users/account-kind";
 import { NextRequest, NextResponse } from "next/server";
 import { compare } from "bcryptjs";
 import { z } from "zod";
@@ -208,7 +209,9 @@ export async function POST(request: NextRequest) {
           ? "/driver"
           : sessionUser.accountType === "CAR_WASH_WORKER"
             ? "/car-wash-portal"
-          : String(sessionUser.accountType) === "GROCERY_EMPLOYEE" ? "/grocery-portal" : "/dashboard",
+          : String(sessionUser.accountType) === "GROCERY_EMPLOYEE" ? "/grocery-portal"
+          // Contracting site staff only upload invoices/receipts: open their upload page directly.
+          : contractingSiteHome(sessionUser) ?? "/dashboard",
     });
 
     response.cookies.set(COOKIE_NAME, token, {

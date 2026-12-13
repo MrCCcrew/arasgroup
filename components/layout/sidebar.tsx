@@ -315,8 +315,10 @@ export function Sidebar({ userName, session, companies }: SidebarProps) {
     if (currentCompany.type === "OWNER_MANAGED") return buildOwnerManagedNav(`/dashboard/companies/${currentCompany.id}`);
     const items = filterCompanyNav(session, currentCompany, buildCompanyNav(`/dashboard/companies/${currentCompany.id}`));
     if (isContractingType(currentCompany.type) && (hasPermission(session, "CONTRACTING", "VIEW", { companyId: currentCompany.id }) || hasPermission(session, "ACCOUNTING", "VIEW", { companyId: currentCompany.id }) || hasPermission(session, "CONTRACTING_SUBMISSIONS", "VIEW", { companyId: currentCompany.id }))) {
+      // Site staff (uploads only) cannot open the projects page: point the section at their uploads.
+      const projectsAllowed = hasPermission(session, "CONTRACTING", "VIEW", { companyId: currentCompany.id }) || hasPermission(session, "ACCOUNTING", "VIEW", { companyId: currentCompany.id });
       items.splice(1, 0, {
-        href: `/dashboard/companies/${currentCompany.id}/contracting`, labelKey: "nav.contracting", icon: <Building2 size={16} />, iconColor: "orange",
+        href: `/dashboard/companies/${currentCompany.id}/contracting${projectsAllowed ? "" : "/submissions"}`, labelKey: "nav.contracting", icon: <Building2 size={16} />, iconColor: "orange",
         children: [
           ...(hasPermission(session, "CONTRACTING_SUBMISSIONS", "CREATE", { companyId: currentCompany.id }) ? [{ href: `/dashboard/companies/${currentCompany.id}/contracting/submissions`, labelKey: "nav.contractingSubmissions", icon: <ArrowUpFromLine size={14} />, iconColor: "orange" }] : []),
           ...((hasPermission(session, "CONTRACTING", "UPDATE", { companyId: currentCompany.id }) || hasPermission(session, "ACCOUNTING", "UPDATE", { companyId: currentCompany.id })) ? [{ href: `/dashboard/companies/${currentCompany.id}/contracting/site-accounts`, labelKey: "nav.contractingSiteAccounts", icon: <UserRoundPlus size={14} />, iconColor: "orange" }] : []),

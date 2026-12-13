@@ -1,4 +1,5 @@
-﻿import Image from "next/image";
+import { contractingSiteHome } from "@/lib/users/account-kind";
+import Image from "next/image";
 import { companyTypeLabel } from "@/components/modern/company-meta";
 import Link from "next/link";
 import { CompanyTree } from "@/components/dashboard/company-tree";
@@ -18,6 +19,8 @@ const ADMIN_TYPES = ["DELIVERY_ADMIN", "OFFICE_EMPLOYEE", "ACCOUNTANT", "MANDOUB
 export default async function GroupDashboardPage({ searchParams }: { searchParams: Promise<{ groupId?: string }> }) {
   const session = await getSession();
   if (!session) redirect("/login");
+  const siteHome = contractingSiteHome(session);
+  if (siteHome) redirect(siteHome);
 
   const { groupId: requestedGroupId } = await searchParams;
   const accessibleGroups = await prisma.group.findMany({

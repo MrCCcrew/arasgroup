@@ -45,3 +45,14 @@ export function companyAccountLabel(user: KindInput): string {
   if (user.accountType === "ADMIN") return "مستخدم على شركة واحدة";
   return ACCOUNT_TYPE_LABELS_AR[user.accountType] ?? user.accountType;
 }
+
+/**
+ * Where a contracting site account should land: its upload page. Null for anyone else
+ * (any other role, or more than one company).
+ */
+export function contractingSiteHome(user: { accountType?: string; roles?: { name?: string | null; companyId?: string | null }[] }): string | null {
+  const roles = user.roles ?? [];
+  if (!roles.length || !roles.every((r) => r.name === "CONTRACTING_SITE_EMPLOYEE")) return null;
+  const companies = [...new Set(roles.map((r) => r.companyId).filter(Boolean))];
+  return companies.length === 1 ? `/dashboard/companies/${companies[0]}/contracting/submissions` : null;
+}
