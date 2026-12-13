@@ -243,7 +243,7 @@ export function UserManagement({
   const [permissionLoading, setPermissionLoading] = useState(false);
   const [roleLoading, setRoleLoading] = useState(false);
   const [editingRoles, setEditingRoles] = useState<Array<{ roleId: string; companyId: string | null }>>([]);
-  const [selectedModule, setSelectedModule] = useState("");
+  const [selectedModules, setSelectedModules] = useState<string[]>([]);
   const [selectedActions, setSelectedActions] = useState<string[]>([]);
   const [selectedPermissionCompanyIds, setSelectedPermissionCompanyIds] = useState<string[]>([]);
   const [selectedPermissionBranchIds, setSelectedPermissionBranchIds] = useState<string[]>([]);
@@ -266,10 +266,14 @@ export function UserManagement({
 
   const selectedCompanyIds = useMemo(() => Object.keys(selectedCompanies), [selectedCompanies]);
   const groups = useMemo(() => Array.from(new Map(companies.map((company) => [company.groupId, company.group])).values()), [companies]);
-  const selectedScope = useMemo(() => {
-    if (!selectedModule || selectedActions.length === 0) return null;
-    return permissions.find((p) => p.module === selectedModule && p.action === selectedActions[0])?.scope ?? null;
-  }, [selectedModule, selectedActions, permissions]);
+  // Scopes needed by the chosen modules × actions (several modules can be granted at once).
+  const selectedScopes = useMemo(() => {
+    const scopes = new Set<string>();
+    for (const p of permissions) if (selectedModules.includes(p.module) && selectedActions.includes(p.action)) scopes.add(p.scope);
+    return scopes;
+  }, [selectedModules, selectedActions, permissions]);
+  const needsCompanies = selectedScopes.has("COMPANY");
+  const needsBranches = selectedScopes.has("BRANCH");
 
   const availableModules = useMemo(() => {
     const existing = new Set(permissions.map((p) => p.module));
@@ -279,14 +283,17 @@ export function UserManagement({
     })).filter((g) => g.modules.length > 0);
   }, [permissions]);
 
+  // Actions offered by any of the chosen modules; each is applied only where the module has it.
   const availableActions = useMemo(() => {
-    if (!selectedModule) return [];
+    if (selectedModules.length === 0) return [];
     const seen = new Set<string>();
     return permissions
-      .filter((p) => p.module === selectedModule)
+      .filter((p) => selectedModules.includes(p.module))
       .map((p) => p.action)
       .filter((a) => { if (seen.has(a)) return false; seen.add(a); return true; });
-  }, [permissions, selectedModule]);
+  }, [permissions, selectedModules]);
+  const toggleModules = (mods: string[], on: boolean) =>
+    setSelectedModules((prev) => (on ? [...new Set([...prev, ...mods])] : prev.filter((m) => !mods.includes(m))));
 
 
   const text = (ar: string, en: string) => (locale === "en" ? en : ar);
@@ -367,7 +374,7 @@ export function UserManagement({
   }
 
   function resetPermissionPicker() {
-    setSelectedModule("");
+    setSelectedModules([]);
     setSelectedActions([]);
     setSelectedPermissionCompanyIds([]);
     setSelectedPermissionBranchIds([]);
@@ -394,23 +401,23 @@ export function UserManagement({
   }
 
   function addDirectPermission() {
-    if (!selectedModule || selectedActions.length === 0) {
+    if (selectedModules.length === 0 || selectedActions.length === 0) {
       setError(text("اختر القسم وإجراءً على الأقل", "Select a module and at least one action"));
       return;
     }
-    if (selectedScope === "COMPANY" && selectedPermissionCompanyIds.length === 0) {
+    if (needsCompanies && selectedPermissionCompanyIds.length === 0) {
       setError(text("حدد شركة واحدة على الأقل", "Select at least one company"));
       return;
     }
-    if (selectedScope === "BRANCH" && selectedPermissionBranchIds.length === 0) {
+    if (needsBranches && selectedPermissionBranchIds.length === 0) {
       setError(text("حدد فرعًا واحدًا على الأقل", "Select at least one branch"));
       return;
     }
 
     const drafts: DirectPermissionDraft[] = [];
 
-    for (const action of selectedActions) {
-      const permission = permissions.find((p) => p.module === selectedModule && p.action === action);
+    for (const module of selectedModules) for (const action of selectedActions) {
+      const permission = permissions.find((p) => p.module === module && p.action === action);
       if (!permission) continue;
 
       if (permission.scope === "GROUP" || permission.scope === "OWN") {
@@ -585,8 +592,19 @@ export function UserManagement({
         throw new Error(result.error ?? text("تعذر تحديث الصلاحيات", "Failed to update permissions"));
       }
 
-      setSuccess(text("تم تحديث الصلاحيات المباشرة بنجاح. حدّث الصفحة لمراجعة البيانات المحدثة.", "Direct permissions updated successfully. Refresh the page to review updated data."));
-      setActivePermissionsUserId(null);
+      // Keep the saved list on the user, so reopening the editor (or saving again) starts from
+      // what was just saved instead of the list loaded with the page — otherwise a second save
+      // would drop the permissions added in the first one.
+      const saved = editingPermissions.map((entry) => ({
+        permissionId: entry.permissionId,
+        companyId: entry.companyId,
+        branchId: entry.branchId,
+        scopeKey: entry.scopeKey,
+        isAllowed: entry.isAllowed,
+        permission: { id: entry.permissionId, module: entry.module, action: entry.action, scope: entry.scope },
+      }));
+      setUsersState((prev) => prev.map((u) => (u.id === userId ? { ...u, directPermissions: saved } : u)));
+      setSuccess(text(`تم حفظ الصلاحيات (${saved.length}). تقدر تكمّل تضيف صلاحيات تانية وتحفظ تاني.`, `Permissions saved (${saved.length}). You can keep adding and save again.`));
     } catch (saveError) {
       setError(saveError instanceof Error ? saveError.message : text("تعذر تحديث الصلاحيات", "Failed to update permissions"));
     } finally {
@@ -1112,27 +1130,48 @@ export function UserManagement({
 
                             <div className="space-y-3">
                               {/* ── الخطوة 1: القسم ── */}
-                              <Field label={text("القسم", "Module")}>
-                                <select
-                                  className="input-field w-full"
-                                  value={selectedModule}
-                                  onChange={(e) => { setSelectedModule(e.target.value); setSelectedActions([]); setSelectedPermissionCompanyIds([]); setSelectedPermissionBranchIds([]); }}
-                                >
-                                  <option value="">{text("اختر القسم", "Select module")}</option>
-                                  {availableModules.map(({ group, modules }) => (
-                                    <optgroup key={group} label={group}>
-                                      {modules.map((mod) => (
-                                        <option key={mod} value={mod}>
-                                          {moduleLabelMap[mod]?.[locale] ?? mod}
-                                        </option>
-                                      ))}
-                                    </optgroup>
-                                  ))}
-                                </select>
-                              </Field>
+                              <div>
+                                <div className="mb-1.5 flex items-center justify-between">
+                                  <span className="text-sm font-medium">
+                                    {text("الأقسام", "Modules")}
+                                    {selectedModules.length > 0 && <span className="ms-2 rounded-full bg-primary/10 px-2 py-0.5 text-xs text-primary">{selectedModules.length}</span>}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    className="text-xs text-primary hover:underline"
+                                    onClick={() => {
+                                      const all = availableModules.flatMap((g) => g.modules);
+                                      toggleModules(all, selectedModules.length !== all.length);
+                                    }}
+                                  >
+                                    {selectedModules.length === availableModules.flatMap((g) => g.modules).length ? text("إلغاء كل الأقسام", "Deselect all modules") : text("تحديد كل الأقسام", "Select all modules")}
+                                  </button>
+                                </div>
+                                <div className="grid max-h-80 gap-3 overflow-y-auto rounded-lg border p-3 sm:grid-cols-2 lg:grid-cols-3">
+                                  {availableModules.map(({ group, modules }) => {
+                                    const allOn = modules.every((m) => selectedModules.includes(m));
+                                    return (
+                                      <div key={group}>
+                                        <label className="mb-1 flex cursor-pointer items-center gap-2 text-sm font-bold">
+                                          <input type="checkbox" checked={allOn} onChange={() => toggleModules(modules, !allOn)} />
+                                          {group}
+                                        </label>
+                                        <div className="space-y-1 ps-5">
+                                          {modules.map((mod) => (
+                                            <label key={mod} className="flex cursor-pointer items-center gap-2 text-sm">
+                                              <input type="checkbox" checked={selectedModules.includes(mod)} onChange={() => toggleModules([mod], !selectedModules.includes(mod))} />
+                                              {moduleLabelMap[mod]?.[locale] ?? mod}
+                                            </label>
+                                          ))}
+                                        </div>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              </div>
 
                               {/* ── الخطوة 2: الإجراءات (متعددة) ── */}
-                              {selectedModule && availableActions.length > 0 && (
+                              {selectedModules.length > 0 && availableActions.length > 0 && (
                                 <div>
                                   <div className="mb-1.5 flex items-center justify-between">
                                     <span className="text-sm font-medium">{text("الإجراءات", "Actions")}</span>
@@ -1168,7 +1207,7 @@ export function UserManagement({
                               )}
 
                               {/* ── الشركات (تظهر لو نطاق الصلاحية = شركة) ── */}
-                              {selectedScope === "COMPANY" && (
+                              {needsCompanies && (
                                 <div>
                                   <div className="mb-1.5 flex items-center justify-between">
                                     <span className="text-sm font-medium">{text("الشركات", "Companies")}</span>
@@ -1196,7 +1235,7 @@ export function UserManagement({
                               )}
 
                               {/* ── الفروع (تظهر لو نطاق الصلاحية = فرع) ── */}
-                              {selectedScope === "BRANCH" && (
+                              {needsBranches && (
                                 <div>
                                   <div className="mb-1.5 flex items-center justify-between">
                                     <span className="text-sm font-medium">{text("الفروع", "Branches")}</span>
@@ -1250,17 +1289,13 @@ export function UserManagement({
                             </div>
 
                             <div className="rounded-lg border border-dashed border-border px-4 py-3 text-sm text-muted-foreground">
-                              {!selectedModule
-                                ? text("اختر القسم أولاً.", "Select a module first.")
+                              {selectedModules.length === 0
+                                ? text("علّم على قسم أو أكتر — أو على مجموعة كاملة.", "Tick one or more modules — or a whole group.")
                                 : selectedActions.length === 0
                                   ? text("اختر إجراءً على الأقل.", "Select at least one action.")
-                                  : selectedScope === "GROUP" || selectedScope === "OWN"
-                                    ? text("هذه الصلاحيات على مستوى المجموعة ولا تحتاج شركة أو فرع.", "These permissions are group-level and require no company or branch.")
-                                    : selectedScope === "COMPANY"
-                                      ? text("هذه الصلاحيات على مستوى الشركة. حدد الشركات المطلوبة.", "These permissions are company-scoped. Select the target companies.")
-                                      : selectedScope === "BRANCH"
-                                        ? text("هذه الصلاحيات على مستوى الفرع. حدد الفروع المطلوبة.", "These permissions are branch-scoped. Select the target branches.")
-                                        : ""}
+                                  : needsCompanies || needsBranches
+                                    ? text(`${selectedModules.length} قسم × ${selectedActions.length} إجراء. ${needsCompanies ? "حدد الشركات المطلوبة. " : ""}${needsBranches ? "حدد الفروع المطلوبة." : ""}`, `${selectedModules.length} module(s) × ${selectedActions.length} action(s). ${needsCompanies ? "Select the target companies. " : ""}${needsBranches ? "Select the target branches." : ""}`)
+                                    : text(`${selectedModules.length} قسم × ${selectedActions.length} إجراء — على مستوى المجموعة ومش محتاجة شركة أو فرع.`, `${selectedModules.length} module(s) × ${selectedActions.length} action(s) — group-level, no company or branch needed.`)}
                             </div>
 
                             <div className="flex flex-wrap gap-2">
