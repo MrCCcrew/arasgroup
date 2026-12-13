@@ -171,19 +171,12 @@ export default async function CompanyDashboardPage({ params }: Props) {
       : Promise.resolve([]),
   ]);
 
-  // عدد الموظفين في التراخيص الرئيسية والفرعية: الموظف المسجّل على الترخيص نفسه
-  // (ترخيصه الأساسي) أو المعيّن عليه تعيين إضافي — كل موظف يتحسب مرة واحدة.
-  const employeesOnLicenses = (isMainLicense: boolean) => {
-    const licenseWhere = { companyId, isMainLicense, status: { not: "CANCELLED" as const } };
-    return prisma.employee.count({
-      where: {
-        isActive: true,
-        isDeleted: false,
-        OR: [{ license: licenseWhere }, { licenseAssignments: { some: { license: licenseWhere } } }],
-      },
-    });
-  };
-  const [empInMainLicenses, empInSubLicenses] = await Promise.all([employeesOnLicenses(true), employeesOnLicenses(false)]);
+  // الموظفين النشطين على الشركة الرئيسية (من غير فرع) وعلى الفروع — المجموع = إجمالي الموظفين.
+  const activeEmployees = { companyId, isActive: true, isDeleted: false };
+  const [empInMainLicenses, empInSubLicenses] = await Promise.all([
+    prisma.employee.count({ where: { ...activeEmployees, branchId: null } }),
+    prisma.employee.count({ where: { ...activeEmployees, branchId: { not: null } } }),
+  ]);
 
   type RecentJournalEntryRow = typeof recentJEs[number];
   type ExpiringResidencyRow = typeof expiringResidencies[number];
@@ -262,8 +255,8 @@ export default async function CompanyDashboardPage({ params }: Props) {
     const licenseStats: Array<{ label: string; value: number; href?: string; tone?: "warn" }> = [
       { label: en ? "Main licenses" : "التراخيص الرئيسية", value: mainLicensesCount, href: `/dashboard/companies/${companyId}/licenses?type=main` },
       { label: en ? "Sub licenses" : "التراخيص الفرعية", value: subLicensesCount, href: `/dashboard/companies/${companyId}/licenses?type=sub` },
-      { label: en ? "Emp. in main licenses" : "موظفو الرئيسية", value: empInMainLicenses },
-      { label: en ? "Emp. in sub licenses" : "موظفو الفرعية", value: empInSubLicenses },
+      { label: en ? "Main company employees" : "موظفو الشركة الرئيسية", value: empInMainLicenses },
+      { label: en ? "Branch employees" : "موظفو الفروع", value: empInSubLicenses },
       { label: en ? "Licenses expiring (60d)" : "تراخيص تنتهي (60 يوم)", value: expiringLicenses, href: `/dashboard/companies/${companyId}/licenses`, tone: expiringLicenses > 0 ? "warn" : undefined },
     ];
     const toneBox = (tone?: "warn" | "crit") =>
@@ -549,13 +542,13 @@ export default async function CompanyDashboardPage({ params }: Props) {
               icon={<Users size={20} className="text-violet-600" />}
               iconBg="bg-violet-50"
               value={String(empInMainLicenses)}
-              label={locale === "en" ? "Emp. in main licenses" : "موظفو الرئيسية"}
+              label={locale === "en" ? "Main company employees" : "موظفو الشركة الرئيسية"}
             />
             <StatCard
               icon={<Users size={20} className="text-indigo-600" />}
               iconBg="bg-indigo-50"
               value={String(empInSubLicenses)}
-              label={locale === "en" ? "Emp. in sub licenses" : "موظفو الفرعية"}
+              label={locale === "en" ? "Branch employees" : "موظفو الفروع"}
             />
             <StatCard
               icon={<AlertTriangle size={20} className="text-amber-600" />}
