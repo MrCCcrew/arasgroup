@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
 import { nanoid } from "nanoid";
-import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { getRetailTransactions } from "@/lib/grocery/transactions";
 import { uploadToR2 } from "@/lib/storage/r2";
@@ -8,6 +7,7 @@ import { assertCompanyAccess, assertPermission, requireRequestSession } from "@/
 import { createJournalEntry, getCurrentFiscalYear, postJournalEntry, reverseJournalEntry } from "@/lib/accounting/journal-engine";
 import { isRetailActivity, retailEnabledCompany, resolveRetailActivity } from "@/lib/retail/activity";
 import { postRetailEntry } from "@/lib/retail/posting";
+import { retailRecord, retailUpdateError, retailUpdateSchema, updateRetailRecord } from "@/lib/retail/update-record";
 
 type Kind = "PURCHASE" | "EXPENSE" | "SALE" | "DEPOSIT" | "STATEMENT";
 const KINDS: Kind[] = ["PURCHASE", "EXPENSE", "SALE", "DEPOSIT", "STATEMENT"];
@@ -120,32 +120,13 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
   return NextResponse.json({ success: true });
 }
 
-const updateSchema = z.object({
-  id: z.string().min(1), kind: z.enum(["PURCHASE", "EXPENSE", "SALE", "DEPOSIT"]), date: z.coerce.date(),
-  reference: z.string().trim().min(1).max(191), amount: z.coerce.number().positive(),
-  paymentMethod: z.enum(["CASH", "KNET", "BANK", "CREDIT", "LINK"]), notes: z.string().trim().max(1000).nullable().optional(),
-});
-
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ companyId: string }> }) {
   const { companyId } = await params; const session = await managerAccess(request, companyId); if (session instanceof NextResponse) return session;
-  const parsed = updateSchema.safeParse(await request.json().catch(() => null));
+  const parsed = retailUpdateSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ success: false, error: "Review the record details" }, { status: 400 });
   const data = parsed.data;
-  if (data.paymentMethod === "LINK" && data.kind !== "SALE") return NextResponse.json({ success: false, error: "Link is only available for sales" }, { status: 400 });
-  if ((data.kind === "EXPENSE" || data.kind === "DEPOSIT") && data.paymentMethod === "CREDIT") return NextResponse.json({ success: false, error: "Credit is only available for purchases and sales" }, { status: 400 });
-  const record = await recordFor(data.kind, data.id); if (!record || record.companyId !== companyId) return NextResponse.json({ success: false, error: "Record not found" }, { status: 404 });
-  const financialRecord = record as { date: Date; amount?: unknown; paymentMethod?: string };
-  const prior = { date: financialRecord.date, amount: Number(financialRecord.amount ?? 0), paymentMethod: financialRecord.paymentMethod ?? (data.kind === "DEPOSIT" ? "BANK" : "CASH") };
-  try {
-    const journal = await prisma.journalEntry.findFirst({ where: { companyId, refModule: "grocery", refId: data.id, status: "POSTED", isDeleted: false, isReversed: false }, select: { id: true } });
-    if (journal) await reverseJournalEntry(journal.id, session.id);
-    let updated;
-    if (data.kind === "PURCHASE") updated = await prisma.groceryPurchaseInvoice.update({ where: { id: data.id }, data: { invoiceNumber: data.reference, date: data.date, amount: data.amount, paymentMethod: data.paymentMethod, notes: data.notes || null } });
-  else if (data.kind === "EXPENSE") updated = await prisma.groceryOperatingExpense.update({ where: { id: data.id }, data: { reference: data.reference, date: data.date, amount: data.amount, paymentMethod: data.paymentMethod, notes: data.notes || null } });
-    else if (data.kind === "SALE") updated = await prisma.grocerySaleInvoice.update({ where: { id: data.id }, data: { invoiceNumber: data.reference, date: data.date, amount: data.amount, paymentMethod: data.paymentMethod, notes: data.notes || null } });
-  else updated = await prisma.groceryDepositReceipt.update({ where: { id: data.id }, data: { date: data.date, amount: data.amount, paymentMethod: data.paymentMethod, notes: data.reference } });
-    await postRetailEntry({ companyId, userId: session.id, date: data.date, kind: data.kind, amount: data.amount, paymentMethod: data.paymentMethod, refId: data.id, branchId: (record as { branchId?: string | null }).branchId ?? null });
-    await prisma.auditLog.create({ data: { userId: session.id, companyId, action: "UPDATE_GROCERY_DOCUMENT", module: "grocery", resourceId: data.id, resourceType: data.kind, oldValues: prior, newValues: data } });
-    return NextResponse.json({ success: true, data: updated });
-  } catch (error) { return NextResponse.json({ success: false, error: error instanceof Error ? error.message : "Unable to update record" }, { status: 500 }); }
+  const invalid = retailUpdateError(data); if (invalid) return NextResponse.json({ success: false, error: invalid }, { status: 400 });
+  const record = await retailRecord(data.kind, data.id); if (!record || record.companyId !== companyId) return NextResponse.json({ success: false, error: "Record not found" }, { status: 404 });
+  try { return NextResponse.json({ success: true, data: await updateRetailRecord(companyId, session.id, data, record) }); }
+  catch (error) { return NextResponse.json({ success: false, error: error instanceof Error ? error.message : "Unable to update record" }, { status: 500 }); }
 }

@@ -324,3 +324,21 @@
   background-color: rgba(254, 243, 199, 0.6);
   animation: focus-target-flash 1.6s ease-in-out 2;
 }
+
+/* صافي راتب بالسالب في الدفعة — بيومض علشان يتشاف قبل الحفظ */
+@keyframes negative-net-blink {
+  0%, 100% { background-color: rgba(254, 226, 226, 1); color: #b91c1c; box-shadow: 0 0 0 0 rgba(220, 38, 38, 0); }
+  50% { background-color: rgba(220, 38, 38, 1); color: #fff; box-shadow: 0 0 0 4px rgba(220, 38, 38, 0.25); }
+}
+.negative-net-blink {
+  display: inline-block;
+  border-radius: 0.5rem;
+  padding: 0.1rem 0.5rem;
+  animation: negative-net-blink 1s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .negative-net-blink { animation: none; background-color: #dc2626; color: #fff; }
+}
+@media print {
+  .negative-net-blink { animation: none; background: none; color: #b91c1c; box-shadow: none; }
+}

@@ -584,7 +584,7 @@ function lineNetWithoutIncentive(line: PaymentLine) {
                           <td className="number px-2 py-2 text-red-700">{(advances.amounts[line.employeeId] || 0).toFixed(3)}</td>
                           <td className="px-2 py-2 text-left">
                             <div className="flex items-center justify-end gap-2">
-                              <span className="number font-bold text-emerald-600">{lineNetWithoutIncentive(line).toFixed(3)}</span>
+                              <span className={`number font-bold ${lineNetWithoutIncentive(line) < 0 ? "negative-net-blink" : "text-emerald-600"}`} title={lineNetWithoutIncentive(line) < 0 ? (ar ? "الصافي بالسالب — راجع الخصومات" : "Negative net — check deductions") : undefined}>{lineNetWithoutIncentive(line).toFixed(3)}</span>
                               <span className="number rounded-full bg-green-50 px-2 py-0.5 text-xs font-semibold text-green-700">
                                 +{n(line.incentive).toFixed(3)}
                               </span>
@@ -649,7 +649,7 @@ function lineNetWithoutIncentive(line: PaymentLine) {
                           <td className="number px-2 py-2 text-red-700">{(advances.amounts[line.employeeId] || 0).toFixed(3)}</td>
                           <td className="px-3 py-2 text-left">
                             <div className="flex items-center justify-end gap-2">
-                              <span className="number font-bold text-emerald-600">{lineNetWithoutIncentive(line).toFixed(3)}</span>
+                              <span className={`number font-bold ${lineNetWithoutIncentive(line) < 0 ? "negative-net-blink" : "text-emerald-600"}`} title={lineNetWithoutIncentive(line) < 0 ? (ar ? "الصافي بالسالب — راجع الخصومات" : "Negative net — check deductions") : undefined}>{lineNetWithoutIncentive(line).toFixed(3)}</span>
                               <span className="number rounded-full bg-green-50 px-2 py-0.5 text-xs font-semibold text-green-700">
                                 +{n(line.incentive).toFixed(3)}
                               </span>

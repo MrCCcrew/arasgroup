@@ -451,7 +451,7 @@ export default function NewSalaryBatchPage() {
                               </td>
                           <td className="number px-2 py-2 text-red-700">{(advances.amounts[line.employeeId] || 0).toFixed(3)}</td>
                               <td className="px-2 py-2 text-left">
-                                <span className={`number font-bold ${driverNet(line) >= 0 ? "text-emerald-600" : "text-red-600"}`}>{driverNet(line).toFixed(3)}</span>
+                                <span className={`number font-bold ${driverNet(line) >= 0 ? "text-emerald-600" : "negative-net-blink"}`}>{driverNet(line).toFixed(3)}</span>
                               </td>
                             </tr>
                           );
@@ -513,7 +513,7 @@ export default function NewSalaryBatchPage() {
                               </td>
                           <td className="number px-2 py-2 text-red-700">{(advances.amounts[line.employeeId] || 0).toFixed(3)}</td>
                               <td className="px-3 py-2 text-left">
-                                <span className={`number font-bold ${otherNet(line) >= 0 ? "text-emerald-600" : "text-red-600"}`}>{otherNet(line).toFixed(3)}</span>
+                                <span className={`number font-bold ${otherNet(line) >= 0 ? "text-emerald-600" : "negative-net-blink"}`}>{otherNet(line).toFixed(3)}</span>
                               </td>
                             </tr>
                           );
