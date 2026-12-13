@@ -31,6 +31,15 @@ async function amountsFor(tx: Tx, projectId: string, row: { kind: string; contra
   if (row.kind === "ADVANCE" && previous.filter(p => p.kind === "ADVANCE").reduce((s, p) => s.add(p.amount), money(0)).add(amount).gt(contract.value)) throw new Error("الدفعات المقدمة تتجاوز قيمة العقد");
   return { amount, retention: money(0), advanceRecovery: money(0), netAmount: amount };
 }
+/** Site uploads (invoices / deposit receipts) stay on the project; once handled they are marked
+ * refModule CONTRACTING_RECORDED with refId = the movement recorded from them (or the project
+ * itself when marked handled by hand). */
+export const RECORDED = "CONTRACTING_RECORDED";
+async function siteUpload(tx: Tx, companyId: string, id: string) {
+  const file = await tx.attachment.findFirst({ where: { id, companyId, entityType: "CONSTRUCTION_PROJECT", attachmentType: { in: ["CONTRACTING_INVOICE", "CONTRACTING_DEPOSIT_RECEIPT"] }, deletedAt: null }, select: { id: true, entityId: true, refModule: true } });
+  if (!file) throw new Error("المستند المرفوع غير موجود");
+  return file;
+}
 async function validateCash(tx: Tx, companyId: string, accountId?: string | null) {
   if (!accountId || !await tx.chartOfAccount.findFirst({ where: { id: accountId, companyId, isActive: true, isHeader: false, type: "ASSET", OR: [{ code: { in: ["1000", "1010"] } }, { bankAccounts: { some: { companyId, isActive: true } } }] }, select: { id: true } })) throw new Error("حساب الصندوق أو البنك غير صالح لهذه الشركة");
 }
@@ -41,7 +50,13 @@ export async function saveConstruction(companyId: string, userId: string, input:
     const company = await tx.company.findFirst({ where: { id: companyId, type: { in: [...CONTRACTING_TYPES] }, isActive: true }, select: { id: true } });
     if (!company) throw new Error("هذه العملية متاحة لشركات المقاولات فقط");
     let result: { id: string };
-    if (input.action === "project") {
+    if (input.action === "submission") {
+      const file = await siteUpload(tx, companyId, input.submissionId);
+      if (input.recorded && file.refModule === RECORDED) throw new Error("المستند متعلّم عليه قبل كده");
+      result = await tx.attachment.update({ where: { id: file.id }, data: input.recorded
+        ? { refModule: RECORDED, refId: file.entityId ?? "" }
+        : { refModule: "CONTRACTING", refId: file.entityId ?? "" } });
+    } else if (input.action === "project") {
       if (input.endDate && input.endDate < input.startDate) throw new Error("تاريخ النهاية يسبق البداية");
       const id = randomUUID();
       const center = await tx.costCenter.create({ data: { companyId, code: `CT-${input.code}`, nameAr: input.name, type: "CONSTRUCTION_PROJECT" } });
@@ -109,7 +124,12 @@ export async function saveConstruction(companyId: string, userId: string, input:
           if (input.kind !== "CLAIM") await validateCash(tx, companyId, input.cashAccountId);
           if (input.kind === "COST" && !input.category) throw new Error("اختر تصنيف التكلفة");
           const amounts = await amountsFor(tx, project.id, { ...input, date });
-          result = await tx.constructionDocument.create({ data: { projectId: project.id, contractId: input.contractId || null, kind: input.kind, date, reference: input.reference, description: input.description, ...amounts, category: input.category, cashAccountId: input.kind === "CLAIM" ? null : input.cashAccountId, createdById: userId } });
+          const upload = input.submissionId ? await siteUpload(tx, companyId, input.submissionId) : null;
+          if (upload && upload.entityId !== project.id) throw new Error("المستند المرفوع تابع لمشروع تاني");
+          if (upload?.refModule === RECORDED) throw new Error("المستند المرفوع اتسجّل قبل كده");
+          result = await tx.constructionDocument.create({ data: { projectId: project.id, contractId: input.contractId || null, kind: input.kind, date, reference: input.reference, description: input.description, ...amounts, category: input.category || null, cashAccountId: input.kind === "CLAIM" ? null : input.cashAccountId, createdById: userId } });
+          // The site upload this movement was recorded from is now handled, and points at the movement.
+          if (upload) await tx.attachment.update({ where: { id: upload.id }, data: { refModule: RECORDED, refId: result.id } });
         }
       }
     }

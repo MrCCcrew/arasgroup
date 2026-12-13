@@ -3,6 +3,7 @@ import { nanoid } from "nanoid";
 import { prisma } from "@/lib/db";
 import { uploadToR2 } from "@/lib/storage/r2";
 import { assertCompanyAccess, assertPermission, requireRequestSession } from "@/lib/auth/access";
+import { hasPermission } from "@/lib/auth/permissions";
 import { CONTRACTING_TYPES, isContractingType } from "@/lib/companies/company-types";
 
 const allowedTypes: Record<string, string> = {
@@ -33,7 +34,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     }),
   ]);
   const projectNames = new Map(projects.map(project => [project.id, `${project.code} — ${project.name}`]));
-  return NextResponse.json({ success: true, data: { projects, submissions: submissions.map(row => ({ ...row, projectName: projectNames.get(row.entityId ?? "") ?? "مشروع غير نشط أو مؤرشف", mine: row.uploadedById === session.id })) } });
+  return NextResponse.json({ success: true, data: { projects, submissions: submissions.map(row => ({ ...row, projectName: projectNames.get(row.entityId ?? "") ?? "مشروع غير نشط أو مؤرشف", mine: row.uploadedById === session.id, recorded: row.refModule === "CONTRACTING_RECORDED" })) } });
 }
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ companyId: string }> }) {
@@ -66,4 +67,20 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     console.error("Contracting submission upload:", error);
     return NextResponse.json({ success: false, error: "تعذر رفع المستند" }, { status: 500 });
   }
+}
+
+/** The uploader can remove a wrong upload until the accountant has recorded it. */
+export async function DELETE(request: NextRequest, { params }: { params: Promise<{ companyId: string }> }) {
+  const { companyId } = await params;
+  const session = await access(request, companyId, "VIEW");
+  if (session instanceof NextResponse) return session;
+  const id = request.nextUrl.searchParams.get("id") ?? "";
+  const row = await prisma.attachment.findFirst({ where: { id, companyId, entityType: "CONSTRUCTION_PROJECT", attachmentType: { in: ["CONTRACTING_INVOICE", "CONTRACTING_DEPOSIT_RECEIPT"] }, deletedAt: null } });
+  if (!row) return NextResponse.json({ success: false, error: "المستند غير موجود" }, { status: 404 });
+  if (row.refModule === "CONTRACTING_RECORDED") return NextResponse.json({ success: false, error: "المحاسب سجّل المستند ده بالفعل؛ مينفعش يتمسح" }, { status: 400 });
+  const canManage = hasPermission(session, "CONTRACTING", "DELETE", { companyId }) || hasPermission(session, "ACCOUNTING", "DELETE", { companyId });
+  if (row.uploadedById !== session.id && !canManage) return NextResponse.json({ success: false, error: "تقدر تمسح المستندات اللي انت رفعتها بس" }, { status: 403 });
+  await prisma.attachment.update({ where: { id: row.id }, data: { deletedAt: new Date() } });
+  await prisma.auditLog.create({ data: { userId: session.id, companyId, action: "DELETE_CONTRACTING_SUBMISSION", module: "contracting", resourceId: row.id, resourceType: "Attachment", oldValues: { fileName: row.originalName, projectId: row.entityId } } });
+  return NextResponse.json({ success: true });
 }
