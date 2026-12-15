@@ -30,6 +30,9 @@ interface License {
   investor?: { nameAr: string } | null;
   mainLicense?: { id: string; commercialNameAr: string; licenseNumber: string } | null;
   _count: { employees: number; branchLicenses: number };
+  /** Set on licenses that belong to a child company (shown under the parent's main license). */
+  childCompany?: { id: string; nameAr: string } | null;
+  company?: { id: string; nameAr: string } | null;
 }
 
 const EMPTY = {
@@ -168,10 +171,25 @@ export default function LicensesPage() {
   const load = useCallback(async () => {
     setLoading(true);
     const [a, c] = await Promise.all([
-      fetch(`/api/licenses?companyId=${companyId}`).then((r) => r.json()),
+      fetch(`/api/licenses?companyId=${companyId}&includeChildren=1`).then((r) => r.json()),
       fetch(`/api/investors?companyId=${companyId}`).then((r) => r.json()),
     ]);
-    if (a.success) setLicenses(a.data);
+    if (a.success) {
+      const own: License[] = a.data;
+      // Child companies' licenses count as this company's branches: their own main
+      // license is listed as a branch of this company's main license.
+      const parentMain = own.find((l) => l.isMainLicense && !l.investorId && l.status !== "CANCELLED") ?? own.find((l) => l.isMainLicense) ?? null;
+      const children: License[] = ((a.childLicenses ?? []) as License[]).map((l) => ({
+        ...l,
+        childCompany: l.company ?? null,
+        ...(l.isMainLicense && parentMain ? {
+          isMainLicense: false,
+          mainLicenseId: parentMain.id,
+          mainLicense: { id: parentMain.id, commercialNameAr: parentMain.commercialNameAr, licenseNumber: parentMain.licenseNumber },
+        } : {}),
+      }));
+      setLicenses([...own, ...children]);
+    }
     if (c.success) setInvestors(c.data);
     setLoading(false);
   }, [companyId]);
@@ -222,7 +240,7 @@ export default function LicensesPage() {
     return true;
   });
 
-  const mainLicensesForForm = licenses.filter((l) => l.isMainLicense);
+  const mainLicensesForForm = licenses.filter((l) => l.isMainLicense && !l.childCompany);
   const hasFilters = !!(search || filterStatus || filterType || filterInvestor || filterExpiry);
 
   function clearFilters() {
@@ -471,7 +489,7 @@ export default function LicensesPage() {
                     <tr
                       key={lic.id}
                       className="cursor-pointer hover:bg-muted/30"
-                      onClick={() => router.push(`/dashboard/companies/${companyId}/licenses/${lic.id}`)}
+                      onClick={() => router.push(`/dashboard/companies/${lic.childCompany?.id ?? companyId}/licenses/${lic.id}`)}
                     >
                       <td className="text-muted-foreground text-xs no-print">{idx + 1}</td>
                       <td className="font-medium">
@@ -479,7 +497,9 @@ export default function LicensesPage() {
                           <span className="mr-1 inline-block h-3 w-0.5 rounded bg-blue-400" />
                         )}
                         {lic.commercialNameAr}
-                        {!lic.isMainLicense && (
+                        {lic.childCompany ? (
+                          <span className="mr-2 rounded bg-violet-100 px-1.5 py-0.5 text-[10px] text-violet-700">شركة تابعة</span>
+                        ) : !lic.isMainLicense && (
                           <span className="mr-2 rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">فرعي</span>
                         )}
                       </td>
@@ -524,6 +544,14 @@ export default function LicensesPage() {
                         </span>
                       </td>
                       <td className="no-print" onClick={(e) => e.stopPropagation()}>
+                        {lic.childCompany ? (
+                          <button
+                            onClick={() => router.push(`/dashboard/companies/${lic.childCompany!.id}/licenses`)}
+                            className="rounded px-2 py-1 text-xs text-violet-600 hover:bg-violet-50"
+                          >
+                            تراخيص الشركة
+                          </button>
+                        ) : (
                         <div className="flex items-center gap-1 justify-end">
                           <button
                             onClick={() => {
@@ -543,6 +571,7 @@ export default function LicensesPage() {
                             حذف
                           </button>
                         </div>
+                        )}
                       </td>
                     </tr>
                   ))}

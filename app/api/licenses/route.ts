@@ -194,6 +194,32 @@ export async function GET(request: NextRequest) {
     orderBy: [{ isMainLicense: "desc" }, { licenseExpiryDate: "asc" }, { commercialNameAr: "asc" }],
   });
 
+  // includeChildren=1: also the licenses of the company's active child companies
+  // (e.g. Bergen → جوهرة بيرجن / نهر بيروت / الغسيل), each tagged with its company.
+  if (searchParams.get("includeChildren") === "1" && !branchId) {
+    const children = await prisma.company.findMany({
+      where: { parentCompanyId: companyId!, isActive: true },
+      select: { id: true },
+    });
+    const allowed = session.isSuperAdmin ? null : new Set(getAccessibleCompanyIds(session));
+    const childIds = children.map((c) => c.id).filter((id) => !allowed || allowed.has(id));
+    if (childIds.length) {
+      const childLicenses = await prisma.license.findMany({
+        where: { companyId: { in: childIds } },
+        include: {
+          branch: { select: { id: true, nameAr: true, nameEn: true } },
+          investor: { select: { id: true, nameAr: true, nameEn: true } },
+          mainLicense: { select: { id: true, commercialNameAr: true, licenseNumber: true } },
+          company: { select: { id: true, nameAr: true } },
+          _count: { select: { employees: true, branchLicenses: true } },
+        },
+        orderBy: [{ companyId: "asc" }, { isMainLicense: "desc" }, { commercialNameAr: "asc" }],
+      });
+      return NextResponse.json({ success: true, data, childLicenses });
+    }
+    return NextResponse.json({ success: true, data, childLicenses: [] });
+  }
+
   return NextResponse.json({ success: true, data });
 }
 
