@@ -20,6 +20,16 @@ $makensis = @(
   "${env:ProgramFiles(x86)}\NSIS\makensis.exe",
   "$env:ProgramFiles\NSIS\makensis.exe"
 ) | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+# electron-builder keeps its own copy of NSIS in its cache (used for 1.0.x)
+if (-not $makensis) {
+  $cache = Join-Path $env:LOCALAPPDATA 'electron-builder\Cache\nsis'
+  if (Test-Path $cache) {
+    $makensis = Get-ChildItem -Path $cache -Recurse -Filter makensis.exe -ErrorAction SilentlyContinue |
+      Where-Object { $_.FullName -notmatch 'nsis-resources' } |
+      Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
+  }
+}
+$makensis = @($makensis) | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
 if (-not $makensis) { throw "NSIS (makensis.exe) not found. Install it from https://nsis.sourceforge.io/Download" }
 
 $m = Select-String -Path main.js -Pattern "const ADMIN_PASSWORD = '([^']+)'"
