@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ARASGROUP Control</title>
+    <style>
+      * { box-sizing: border-box; }
+      body { margin: 0; min-height: 100vh; display: grid; place-items: center; font-family: "Segoe UI", Tahoma, Arial, sans-serif; color: #162238; background: linear-gradient(145deg, #f5f8fc, #e9f0fa); }
+      main { width: min(420px, calc(100% - 48px)); padding: 38px; border: 1px solid #d5e0ef; border-radius: 20px; text-align: center; background: #fff; box-shadow: 0 20px 50px rgba(28, 62, 108, .14); }
+      .mark { display: grid; place-items: center; width: 64px; height: 64px; margin: 0 auto 18px; border-radius: 50%; color: #fff; font-size: 28px; font-weight: 800; background: #1d5fbf; }
+      h1 { margin: 0; font-size: 23px; }
+      p { color: #62708a; line-height: 1.65; }
+      .state { display: inline-flex; align-items: center; gap: 8px; margin-top: 10px; padding: 9px 13px; border-radius: 999px; color: #147a46; background: #e9f9ef; font-weight: 700; }
+      .dot { width: 9px; height: 9px; border-radius: 50%; background: #22b56a; }
+      small { display: block; margin-top: 26px; color: #7a879e; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="mark">R</div>
+      <h1>ARASGROUP Control</h1>
+      <p id="message">Monitoring is active on this device.</p>
+      <div class="state"><span class="dot"></span><span id="state">Active</span></div>
+      <small id="user"></small>
+    </main>
+    <script src="status.js"></script>
+  </body>
+</html>

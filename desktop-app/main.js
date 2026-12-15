@@ -1,5 +1,6 @@
 const { app, BrowserWindow, ipcMain, Tray, Menu, nativeImage, dialog } = require('electron');
 const path = require('path');
+const fs = require('fs');
 const Store = require('electron-store');
 const ActivityTracker = require('./src/activity-tracker');
 const ApiClient = require('./src/api-client');
@@ -11,11 +12,48 @@ let tray = null;
 let activityTracker = null;
 let apiClient = null;
 let isMonitoring = false;
+const showOnLaunch = process.argv.includes('--show');
+const diagnosticMode = process.argv.includes('--diagnose');
+const smokeTestMode = process.argv.includes('--smoke');
+
+// Required for the managed Windows setup used on employee devices: without
+// these Chromium's renderer process exits before it can paint a window.
+app.commandLine.appendSwitch('no-sandbox');
+app.commandLine.appendSwitch('disable-gpu');
+
+function startupLog(message) {
+  if (!diagnosticMode) return;
+  try {
+    fs.appendFileSync(path.join(app.getPath('userData'), 'startup-debug.log'), `${new Date().toISOString()} ${message}\n`);
+  } catch {
+    // Diagnostic logging must never affect the monitoring application.
+  }
+}
+
+// Some managed Windows installations block Electron from navigating to local
+// file:// URLs. Build a self-contained renderer document instead so the login
+// and status pages remain available on every employee device.
+function rendererDataUrl(page, script) {
+  const rendererDirectory = path.join(__dirname, 'renderer');
+  let html = fs.readFileSync(path.join(rendererDirectory, page), 'utf8');
+  const styles = fs.readFileSync(path.join(rendererDirectory, 'styles.css'), 'utf8');
+  const rendererScript = fs.readFileSync(path.join(rendererDirectory, script), 'utf8');
+
+  html = html.replace(/<link rel="stylesheet" href="styles\.css"\s*\/>/, `<style>${styles}</style>`);
+  html = html.replace(new RegExp(`<script src="${script}"><\\/script>`), `<script>${rendererScript}</script>`);
+  return `data:text/html;charset=UTF-8,${encodeURIComponent(html)}`;
+}
 
 function createWindow() {
+  const hasStoredSession = Boolean(store.get('userId') && store.get('authToken'));
+  startupLog(`createWindow authenticated=${hasStoredSession}`);
+  startupLog(`electronRunAsNode=${process.env.ELECTRON_RUN_AS_NODE || 'unset'} smoke=${smokeTestMode}`);
   mainWindow = new BrowserWindow({
     width: 520,
     height: 650,
+    // The login screen must always be visible on first launch. A signed-in
+    // session is intentionally kept in the tray until the user opens it.
+    show: !hasStoredSession,
     webPreferences: {
       nodeIntegration: false,
       contextIsolation: true,
@@ -30,12 +68,12 @@ function createWindow() {
   const authToken = store.get('authToken');
 
   if (userId && authToken) {
-    // User is logged in, show monitor screen (hidden)
-    mainWindow.hide();
+    // Load a real screen before hiding the application. Otherwise opening it
+    // from the tray displays an empty BrowserWindow.
+    loadStatusScreen({ show: showOnLaunch });
     startMonitoring(userId, authToken);
   } else {
-    // Show login screen
-    mainWindow.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+    loadLoginScreen();
   }
 
   mainWindow.on('close', (event) => {
@@ -45,6 +83,48 @@ function createWindow() {
     }
     return false;
   });
+
+  mainWindow.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL) => {
+    startupLog(`did-fail-load code=${errorCode} description=${errorDescription} url=${validatedURL}`);
+  });
+  mainWindow.webContents.on('render-process-gone', (_event, details) => {
+    startupLog(`render-process-gone reason=${details.reason} exitCode=${details.exitCode}`);
+  });
+  mainWindow.webContents.on('console-message', (_event, level, message, line, sourceId) => {
+    startupLog(`renderer-console level=${level} line=${line} source=${sourceId} message=${message}`);
+  });
+}
+
+async function loadLoginScreen() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  try {
+    startupLog('loading login screen');
+    await mainWindow.loadURL(smokeTestMode
+      ? 'data:text/html,<html><body><h1>ARASGROUP Control</h1><p>Renderer is working.</p></body></html>'
+      : rendererDataUrl('index.html', 'renderer.js'));
+    mainWindow.show();
+    mainWindow.focus();
+    startupLog('login screen shown');
+  } catch (error) {
+    startupLog(`login screen load error=${error.message}`);
+    dialog.showErrorBox('ARASGROUP Control', `Unable to load the login screen: ${error.message}`);
+  }
+}
+
+async function loadStatusScreen({ show = true } = {}) {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  try {
+    startupLog(`loading status screen show=${show}`);
+    await mainWindow.loadURL(rendererDataUrl('status.html', 'status.js'));
+    if (show) {
+      mainWindow.show();
+      mainWindow.focus();
+      startupLog('status screen shown');
+    }
+  } catch (error) {
+    startupLog(`status screen load error=${error.message}`);
+    dialog.showErrorBox('ARASGROUP Control', `Unable to load the status screen: ${error.message}`);
+  }
 }
 
 function createTray() {
@@ -59,7 +139,7 @@ function createTray() {
     {
       label: 'فتح',
       click: () => {
-        mainWindow.show();
+        loadStatusScreen();
       },
     },
     {
@@ -87,7 +167,11 @@ function createTray() {
   tray.setContextMenu(contextMenu);
 
   tray.on('click', () => {
-    mainWindow.show();
+    if (store.get('userId') && store.get('authToken')) {
+      loadStatusScreen();
+    } else {
+      loadLoginScreen();
+    }
   });
 }
 
@@ -287,7 +371,11 @@ function updateTrayMenu() {
     {
       label: 'فتح',
       click: () => {
-        mainWindow.show();
+        if (store.get('userId') && store.get('authToken')) {
+          loadStatusScreen();
+        } else {
+          loadLoginScreen();
+        }
       },
     },
     {
@@ -322,9 +410,7 @@ async function logout() {
   stopMonitoring();
   store.delete('userId');
   store.delete('authToken');
-  app.setLoginItemSettings({ openAtLogin: false });
-  mainWindow.loadFile(path.join(__dirname, 'renderer', 'index.html'));
-  mainWindow.show();
+  await loadLoginScreen();
 }
 
 async function quitApplication() {
@@ -339,33 +425,38 @@ async function quitApplication() {
 ipcMain.handle('login', async (event, { email, password, apiUrl }) => {
   try {
     const fetch = require('node-fetch');
-    const response = await fetch(`${apiUrl}/api/auth/login`, {
+    const normalizedUrl = new URL(apiUrl.trim());
+    if (normalizedUrl.hostname === 'www.arasgroup.app') {
+      normalizedUrl.hostname = 'arasgroup.app';
+    }
+    if (normalizedUrl.hostname === 'arasgroup.app') {
+      normalizedUrl.protocol = 'https:';
+    }
+    const baseUrl = normalizedUrl.origin;
+    const response = await fetch(`${baseUrl}/api/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email, password }),
     });
 
-    const data = await response.json();
+    const data = await response.json().catch(() => ({}));
 
     if (data.success && data.user) {
       store.set('userId', data.user.id);
       store.set('authToken', data.user.id); // Simple token for now
-      store.set('apiUrl', apiUrl);
+      store.set('apiUrl', baseUrl);
       store.set('userName', data.user.nameAr);
 
-      // Keep ARASGROUP Control running after Windows restarts once this device
-      // has been signed in for the first time.
-      app.setLoginItemSettings({ openAtLogin: true });
-
+      await loadStatusScreen({ show: false });
       mainWindow.hide();
       startMonitoring(data.user.id, data.user.id);
 
       return { success: true, user: data.user };
     } else {
-      return { success: false, error: data.error || 'فشل تسجيل الدخول' };
+      return { success: false, error: data.error || `فشل تسجيل الدخول (${response.status})` };
     }
   } catch (error) {
-    return { success: false, error: error.message };
+    return { success: false, error: `تعذر الاتصال بالخادم: ${error.message}` };
   }
 });
 
@@ -377,10 +468,7 @@ ipcMain.handle('getStatus', async () => {
 });
 
 app.whenReady().then(() => {
-  // Also enable autostart for users already signed in before this version.
-  if (store.get('userId') && store.get('authToken')) {
-    app.setLoginItemSettings({ openAtLogin: true });
-  }
+  startupLog('app ready');
   createWindow();
   createTray();
 });

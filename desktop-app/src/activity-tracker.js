@@ -18,6 +18,10 @@ class ActivityTracker {
     this.idleThreshold = 60000; // 1 minute
     this.lastScreenshot = null;
     this.away = false;
+    // A capture may take longer than the one-minute schedule on a slow
+    // connection. Keep one capture/upload in flight so the next interval
+    // cannot create duplicate or overlapping screenshot records.
+    this.isCapturingScreenshot = false;
   }
 
   /** Seconds since the last keyboard or mouse input on this computer. */
@@ -279,6 +283,12 @@ class ActivityTracker {
       catch (error) { console.error('Failed to send heartbeat:', error); }
       return;
     }
+    if (this.isCapturingScreenshot) {
+      console.log('A screenshot capture is already in progress; skipping this interval');
+      return;
+    }
+
+    this.isCapturingScreenshot = true;
     try {
       console.log('Taking screenshot...');
 
@@ -320,6 +330,8 @@ class ActivityTracker {
       console.log('Screenshot captured and uploaded successfully');
     } catch (error) {
       console.error('Failed to take screenshot:', error);
+    } finally {
+      this.isCapturingScreenshot = false;
     }
   }
 }
