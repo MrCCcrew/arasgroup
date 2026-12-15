@@ -20,16 +20,12 @@ export async function GET(request: NextRequest) {
       );
     }
 
+    // Days are Kuwait days (UTC+3), so a day runs from 00:00 to 23:59 local time.
     const where: any = { userId };
-
     if (startDate || endDate) {
       where.startTime = {};
-      if (startDate) where.startTime.gte = new Date(startDate);
-      if (endDate) {
-        const end = new Date(endDate);
-        end.setHours(23, 59, 59, 999);
-        where.startTime.lte = end;
-      }
+      if (startDate) where.startTime.gte = new Date(`${startDate}T00:00:00+03:00`);
+      if (endDate) where.startTime.lte = new Date(`${endDate}T23:59:59.999+03:00`);
     }
 
     // Get all logs for the period
@@ -91,14 +87,29 @@ export async function GET(request: NextRequest) {
       activityByType[type] = (activityByType[type] || 0) + 1;
     });
 
-    // Activity by hour (for productivity chart)
+    // Activity by Kuwait hour and by day (active vs idle seconds), first and last activity.
+    const kuwait = (d: Date) => new Date(d.getTime() + 3 * 3600_000);
     const activityByHour: Record<number, number> = {};
+    const idleByHour: Record<number, number> = {};
+    const byDay: Record<string, { active: number; idle: number; first: string; last: string }> = {};
+    let first: Date | null = null, last: Date | null = null;
     logs.forEach((log) => {
-      if (log.durationSeconds && !log.isIdle) {
-        const hour = new Date(log.startTime).getHours();
-        activityByHour[hour] = (activityByHour[hour] || 0) + log.durationSeconds;
-      }
+      const k = kuwait(new Date(log.startTime));
+      const hour = k.getUTCHours();
+      const day = k.toISOString().slice(0, 10);
+      const secs = log.durationSeconds || 0;
+      if (log.isIdle) idleByHour[hour] = (idleByHour[hour] || 0) + secs;
+      else activityByHour[hour] = (activityByHour[hour] || 0) + secs;
+      const d = (byDay[day] ||= { active: 0, idle: 0, first: log.startTime.toISOString(), last: log.startTime.toISOString() });
+      if (log.isIdle) d.idle += secs; else d.active += secs;
+      if (log.startTime.toISOString() < d.first) d.first = log.startTime.toISOString();
+      const end = (log.endTime ?? log.startTime).toISOString();
+      if (end > d.last) d.last = end;
+      if (!first || log.startTime < first) first = log.startTime;
+      const e = log.endTime ?? log.startTime;
+      if (!last || e > last) last = e;
     });
+    const screenshotCount = (await prisma.employeeActivityLog.groupBy({ by: ["screenshotUrl"], where: { ...where, screenshotUrl: { not: null } } })).length;
 
     return NextResponse.json({
       success: true,
@@ -115,9 +126,11 @@ export async function GET(request: NextRequest) {
         topApplications,
         topWebsites,
         activityByType,
-        activityByHour: Object.entries(activityByHour)
-          .map(([hour, seconds]) => ({ hour: parseInt(hour), seconds }))
-          .sort((a, b) => a.hour - b.hour),
+        activityByHour: Array.from({ length: 24 }, (_, hour) => ({ hour, seconds: activityByHour[hour] || 0, idleSeconds: idleByHour[hour] || 0 })),
+        byDay: Object.entries(byDay).sort(([a], [b]) => a.localeCompare(b)).map(([day, v]) => ({ day, ...v })),
+        firstActivity: first ? (first as Date).toISOString() : null,
+        lastActivity: last ? (last as Date).toISOString() : null,
+        screenshotCount,
       },
     });
   } catch (error) {

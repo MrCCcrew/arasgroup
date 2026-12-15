@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { z } from "zod";
+import type { Prisma } from "@prisma/client";
 import { uploadToR2 } from "@/lib/storage/r2";
 import { assertPermission, isOwnerOrAdminSession, requireRequestSession } from "@/lib/auth/access";
 
@@ -130,66 +131,67 @@ export async function POST(request: NextRequest) {
   }
 }
 
-// GET - Fetch activity logs for dashboard
+// GET - Fetch activity logs for dashboard, a page at a time.
+// Dates are Kuwait days (from/to as YYYY-MM-DD) or exact moments (fromTime/toTime as ISO).
+// screenshots=1 returns one row per screenshot (a batch of logs shares the same image).
 export async function GET(request: NextRequest) {
   const session = await requireRequestSession(request);
   if (session instanceof NextResponse) return session;
   const permissionError = assertPermission(session, "AUDIT_LOGS", "VIEW");
   if (permissionError) return permissionError;
   try {
-    const { searchParams } = request.nextUrl;
-    const userId = searchParams.get("userId");
-    const startDate = searchParams.get("startDate");
-    const endDate = searchParams.get("endDate");
-    const activityType = searchParams.get("activityType");
-    const limit = parseInt(searchParams.get("limit") || "100");
+    const q = request.nextUrl.searchParams;
+    const page = Math.max(1, parseInt(q.get("page") || "1") || 1);
+    const pageSize = Math.min(200, Math.max(10, parseInt(q.get("pageSize") || q.get("limit") || "50") || 50));
+    const where = activityWhere(q);
+    const screenshotsOnly = q.get("screenshots") === "1";
 
-    const where: any = {};
-
-    if (userId) where.userId = userId;
-    if (activityType) where.activityType = activityType;
-    if (startDate || endDate) {
-      where.startTime = {};
-      if (startDate) where.startTime.gte = new Date(startDate);
-      if (endDate) {
-        const end = new Date(endDate);
-        end.setHours(23, 59, 59, 999);
-        where.startTime.lte = end;
-      }
+    if (screenshotsOnly) {
+      const shotWhere = { ...where, screenshotUrl: { not: null } };
+      const [rows, distinct] = await Promise.all([
+        prisma.employeeActivityLog.findMany({
+          where: shotWhere, distinct: ["screenshotUrl"], orderBy: { startTime: "desc" },
+          skip: (page - 1) * pageSize, take: pageSize,
+          select: { id: true, screenshotUrl: true, startTime: true, applicationName: true, windowTitle: true, url: true, isIdle: true, deviceName: true },
+        }),
+        prisma.employeeActivityLog.groupBy({ by: ["screenshotUrl"], where: shotWhere }),
+      ]);
+      return NextResponse.json({ success: true, total: distinct.length, page, pageSize, data: rows.map((r) => ({ ...r, startTime: r.startTime.toISOString() })) });
     }
 
-    const logs = await prisma.employeeActivityLog.findMany({
-      where,
-      include: {
-        user: {
-          select: {
-            id: true,
-            nameAr: true,
-            nameEn: true,
-            email: true,
-          },
-        },
-      },
-      orderBy: { startTime: "desc" },
-      take: limit,
-    });
-
+    const [logs, total] = await Promise.all([
+      prisma.employeeActivityLog.findMany({
+        where,
+        include: { user: { select: { id: true, nameAr: true, nameEn: true, email: true } } },
+        orderBy: { startTime: "desc" },
+        skip: (page - 1) * pageSize, take: pageSize,
+      }),
+      prisma.employeeActivityLog.count({ where }),
+    ]);
     return NextResponse.json({
-      success: true,
-      data: logs.map((log) => ({
-        ...log,
-        startTime: log.startTime.toISOString(),
-        endTime: log.endTime?.toISOString() || null,
-        createdAt: log.createdAt.toISOString(),
-      })),
+      success: true, total, page, pageSize,
+      data: logs.map((log) => ({ ...log, startTime: log.startTime.toISOString(), endTime: log.endTime?.toISOString() || null, createdAt: log.createdAt.toISOString() })),
     });
   } catch (error) {
     console.error("Fetch activity logs error:", error);
-    return NextResponse.json(
-      { success: false, error: "فشل في جلب سجلات النشاط" },
-      { status: 500 }
-    );
+    return NextResponse.json({ success: false, error: "فشل في جلب سجلات النشاط" }, { status: 500 });
   }
+}
+
+/** Filters shared by the log list (and screenshots): user, Kuwait-day range or exact moments, type, app, site, text, idle. */
+function activityWhere(q: URLSearchParams): Prisma.EmployeeActivityLogWhereInput {
+  const where: Prisma.EmployeeActivityLogWhereInput = {};
+  const userId = q.get("userId"); if (userId) where.userId = userId;
+  const from = q.get("fromTime") ? new Date(q.get("fromTime")!) : q.get("startDate") ? new Date(`${q.get("startDate")}T00:00:00+03:00`) : null;
+  const to = q.get("toTime") ? new Date(q.get("toTime")!) : q.get("endDate") ? new Date(`${q.get("endDate")}T23:59:59.999+03:00`) : null;
+  if (from || to) where.startTime = { ...(from && !isNaN(+from) ? { gte: from } : {}), ...(to && !isNaN(+to) ? { lte: to } : {}) };
+  const type = q.get("activityType"); if (type) where.activityType = type as Prisma.EmployeeActivityLogWhereInput["activityType"];
+  const app = q.get("app"); if (app) where.applicationName = app;
+  const site = q.get("site"); if (site) where.url = { contains: site };
+  const idle = q.get("idle"); if (idle === "1") where.isIdle = true; else if (idle === "0") where.isIdle = false;
+  const text = q.get("q")?.trim();
+  if (text) where.OR = [{ windowTitle: { contains: text } }, { applicationName: { contains: text } }, { url: { contains: text } }];
+  return where;
 }
 
 // DELETE - Delete activity logs (Admin only)
