@@ -7,7 +7,7 @@ class ApiClient {
     this.authToken = authToken;
   }
 
-  async sendActivities(activities, screenshot = null) {
+  async sendActivities(activities, screenshot = null, idleSeconds = null) {
     const logs = activities.map((activity) => ({
       userId: this.userId,
       activityType: activity.activityType,
@@ -24,6 +24,8 @@ class ApiClient {
     }));
 
     const payload = { logs };
+    // Seconds since the last keyboard/mouse input; the server uses it to detect an unattended device.
+    if (typeof idleSeconds === 'number') payload.idleSeconds = idleSeconds;
 
     // Add screenshot if available
     if (screenshot) {
@@ -47,7 +49,7 @@ class ApiClient {
     return data;
   }
 
-  async sendScreenshot(screenshot, activity = {}) {
+  async sendScreenshot(screenshot, idleSeconds, activity = {}) {
     const timestamp = screenshot.timestamp;
     return this.sendActivities([
       {
@@ -64,7 +66,13 @@ class ApiClient {
         ipAddress: activity.ipAddress || null,
         authToken: this.authToken,
       },
-    ], screenshot);
+    ], screenshot, idleSeconds);
+  }
+
+  /** Unattended device: one tiny record, no screenshot, so the server can extend its "not in use" record. */
+  async sendHeartbeat(idleSeconds, device = {}) {
+    const now = new Date().toISOString();
+    return this.sendActivities([{ activityType: 'IDLE', startTime: now, endTime: now, durationSeconds: 0, isIdle: true, deviceName: device.deviceName || null, ipAddress: device.ipAddress || null }], null, idleSeconds);
   }
 }
 

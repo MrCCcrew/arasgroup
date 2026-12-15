@@ -54,7 +54,13 @@ interface Stats {
   firstActivity: string | null;
   lastActivity: string | null;
   screenshotCount: number;
+  awaySeconds?: number;
+  awayTime?: string;
+  awayPeriods?: { start: string; end: string; seconds: number }[];
 }
+
+/** applicationName of the record covering 2h+ without use (logs and screenshots stop then). */
+const AWAY_APP = "الجهاز غير مستخدم";
 
 type Filters = { activityType: string; idle: string; app: string; site: string; q: string; hour: number | null };
 const EMPTY_FILTERS: Filters = { activityType: "", idle: "", app: "", site: "", q: "", hour: null };
@@ -294,6 +300,7 @@ export function ActivityMonitorClient({ users }: { users: User[] }) {
               { icon: <Calendar size={16} />, tone: "text-indigo-600", label: singleDay ? "أول نشاط ← آخر نشاط" : "الفترة", value: stats?.firstActivity && stats.lastActivity ? (singleDay ? `${time(stats.firstActivity)} ← ${time(stats.lastActivity)}` : `${stats.byDay.length} يوم`) : "—" },
               { icon: <ListChecks size={16} />, tone: "text-blue-600", label: "السجلات", value: stats ? stats.totalLogs.toLocaleString("en-US") : "—" },
               { icon: <Camera size={16} />, tone: "text-fuchsia-600", label: "لقطات الشاشة", value: stats ? String(stats.screenshotCount) : "—" },
+              ...(stats?.awaySeconds ? [{ icon: <Monitor size={16} />, tone: "text-slate-500", label: "الجهاز مش مستخدم", value: stats.awayTime ?? "" }] : []),
             ].map((k) => (
               <div key={k.label} className="section-card !p-4">
                 <p className={`mb-1 flex items-center gap-1.5 text-xs font-medium ${k.tone}`}>{k.icon}{k.label}</p>
@@ -328,6 +335,12 @@ export function ActivityMonitorClient({ users }: { users: User[] }) {
                 {stats.activityByHour.map((h) => <span key={h.hour} className="flex-1 text-center">{h.hour % 2 === 0 ? h.hour : ""}</span>)}
               </div>
               {singleDay && <p className="mt-2 text-xs text-muted-foreground">اضغط على أي ساعة علشان تشوف سجلاتها ولقطاتها بس.</p>}
+              {(stats.awayPeriods?.length ?? 0) > 0 && (
+                <div className="mt-3 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm">
+                  <p className="mb-1 font-medium text-slate-700">فترات الجهاز كان مفتوح ومش مستخدم (أكتر من ساعتين) — السجلات واللقطات وقفت فيها:</p>
+                  <ul className="flex flex-wrap gap-2 text-xs">{stats.awayPeriods!.map((p) => <li key={p.start} className="rounded-full bg-white px-2.5 py-1" dir="ltr">{dateTime(p.start)} → {dateTime(p.end)} ({formatSeconds(p.seconds)})</li>)}</ul>
+                </div>
+              )}
             </div>
           )}
 
@@ -428,10 +441,10 @@ export function ActivityMonitorClient({ users }: { users: User[] }) {
                         <th>الوقت</th><th>النوع</th><th>البرنامج</th><th>العنوان</th><th>الموقع</th><th>المدة</th><th>اللقطة</th>
                       </tr></thead>
                       <tbody>{logs.map((log) => (
-                        <tr key={log.id} className={log.isIdle ? "bg-orange-50/40 text-muted-foreground" : ""}>
+                        <tr key={log.id} className={log.applicationName === AWAY_APP ? "bg-slate-100 text-slate-600" : log.isIdle ? "bg-orange-50/40 text-muted-foreground" : ""}>
                           <td><input type="checkbox" checked={selected.has(log.id)} onChange={() => setSelected((s) => { const n = new Set(s); if (n.has(log.id)) n.delete(log.id); else n.add(log.id); return n; })} /></td>
                           <td className="whitespace-nowrap text-xs" dir="ltr">{singleDay ? time(log.startTime) : dateTime(log.startTime)}</td>
-                          <td><span className={`rounded-full px-2 py-0.5 text-xs ${log.isIdle ? "bg-orange-100 text-orange-700" : "bg-green-100 text-green-700"}`}>{TYPE_LABELS[log.activityType] ?? log.activityType}</span></td>
+                          <td><span className={`rounded-full px-2 py-0.5 text-xs ${log.applicationName === AWAY_APP ? "bg-slate-300 text-slate-800" : log.isIdle ? "bg-orange-100 text-orange-700" : "bg-green-100 text-green-700"}`}>{log.applicationName === AWAY_APP ? "مش مستخدم" : TYPE_LABELS[log.activityType] ?? log.activityType}</span></td>
                           <td>{log.applicationName ? <button type="button" className="hover:text-primary hover:underline" onClick={() => setFilters((f) => ({ ...f, app: log.applicationName! }))}>{log.applicationName}</button> : "—"}</td>
                           <td className="max-w-sm truncate" title={log.windowTitle ?? ""}>{log.windowTitle || "—"}</td>
                           <td className="max-w-[12rem] truncate text-xs">{log.url ? <a href={log.url} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">{hostname(log.url)}</a> : "—"}</td>

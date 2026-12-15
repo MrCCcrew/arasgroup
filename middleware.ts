@@ -8,6 +8,7 @@ const PUBLIC_PATHS = [
   "/login",
   "/api/auth/login",
   "/api/push/dispatch",
+  "/api/cron/cleanup-screenshots", // server cron, checks x-cron-secret itself
   "/api/activity-logs", // Desktop app sends activity logs
 ];
 

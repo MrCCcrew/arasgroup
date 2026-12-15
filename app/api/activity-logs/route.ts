@@ -5,6 +5,11 @@ import type { Prisma } from "@prisma/client";
 import { uploadToR2 } from "@/lib/storage/r2";
 import { assertPermission, isOwnerOrAdminSession, requireRequestSession } from "@/lib/auth/access";
 
+/** A device unused this long stops sending logs/screenshots into the record. */
+const AWAY_AFTER_SECONDS = 2 * 3600;
+/** applicationName of the single record that covers an unattended period. */
+const AWAY_APP = "الجهاز غير مستخدم";
+
 // Schema for activity log from desktop app
 const activityLogSchema = z.object({
   userId: z.string().min(1),
@@ -79,6 +84,43 @@ export async function POST(request: NextRequest) {
 
     // TODO: Verify authToken matches user's desktop app token
     // For now, we'll accept any valid userId
+
+    // ── Unattended device: after 2 hours without use, stop storing logs and screenshots and
+    // keep one "device not in use" record that grows until someone uses the device again.
+    // Agents from v1.1 send idleSeconds (time since the last keyboard/mouse input). Older agents
+    // don't: for them, two hours with no window change at all (only the per-minute screenshot)
+    // counts as unattended.
+    const now = new Date();
+    const reportedIdle = typeof body.idleSeconds === "number" && Number.isFinite(body.idleSeconds) ? body.idleSeconds : null;
+    let awaySince: Date | null = null;
+    let awayReason = "";
+    if (reportedIdle !== null) {
+      if (reportedIdle >= AWAY_AFTER_SECONDS) { awaySince = new Date(now.getTime() - reportedIdle * 1000); awayReason = "مفيش استخدام للكيبورد أو الماوس"; }
+    } else if (logsToCreate.every((l) => l.activityType === "ACTIVE" && !l.durationSeconds)) {
+      const lastReal = await prisma.employeeActivityLog.findFirst({
+        where: { userId: firstLog.userId, OR: [{ activityType: { not: "ACTIVE" } }, { durationSeconds: { gt: 0 } }], NOT: { applicationName: AWAY_APP } },
+        orderBy: { startTime: "desc" }, select: { startTime: true, endTime: true },
+      });
+      const lastSeen = lastReal ? (lastReal.endTime ?? lastReal.startTime) : null;
+      if (lastSeen && now.getTime() - lastSeen.getTime() >= AWAY_AFTER_SECONDS * 1000) { awaySince = lastSeen; awayReason = "مفيش أي تغيير في النوافذ"; }
+    }
+    if (awaySince) {
+      const open = await prisma.employeeActivityLog.findFirst({
+        where: { userId: firstLog.userId, applicationName: AWAY_APP, endTime: { gte: new Date(now.getTime() - 20 * 60_000) } },
+        orderBy: { startTime: "desc" }, select: { id: true, startTime: true },
+      });
+      if (open) {
+        await prisma.employeeActivityLog.update({ where: { id: open.id }, data: { endTime: now, durationSeconds: Math.round((now.getTime() - open.startTime.getTime()) / 1000) } });
+      } else {
+        await prisma.employeeActivityLog.create({ data: {
+          userId: firstLog.userId, activityType: "IDLE", isIdle: true, applicationName: AWAY_APP,
+          windowTitle: `الجهاز مش مستخدم — ${awayReason} من أكتر من ساعتين`,
+          startTime: awaySince, endTime: now, durationSeconds: Math.round((now.getTime() - awaySince.getTime()) / 1000),
+          deviceName: firstLog.deviceName || null, ipAddress: firstLog.ipAddress || null,
+        } });
+      }
+      return NextResponse.json({ success: true, away: true, message: "الجهاز مش مستخدم — اللقطات والسجلات متوقفة", count: 0, screenshotUploaded: false });
+    }
 
     // Upload screenshot to R2 if provided
     let screenshotUrl: string | null = null;

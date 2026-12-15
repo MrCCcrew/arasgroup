@@ -1,6 +1,10 @@
 const activeWin = require('active-win');
 const os = require('os');
-const { desktopCapturer } = require('electron');
+const { desktopCapturer, powerMonitor } = require('electron');
+
+// After this long without keyboard/mouse input the device counts as unattended: no screenshots
+// and no activity logs until someone uses it again (the server keeps one "not in use" record).
+const AWAY_AFTER_SECONDS = 2 * 60 * 60;
 
 class ActivityTracker {
   constructor(apiClient) {
@@ -13,6 +17,12 @@ class ActivityTracker {
     this.lastActiveTime = Date.now();
     this.idleThreshold = 60000; // 1 minute
     this.lastScreenshot = null;
+    this.away = false;
+  }
+
+  /** Seconds since the last keyboard or mouse input on this computer. */
+  systemIdleSeconds() {
+    try { return powerMonitor.getSystemIdleTime(); } catch { return 0; }
   }
 
   start() {
@@ -61,6 +71,32 @@ class ActivityTracker {
 
   async trackActivity() {
     try {
+      const idleSeconds = this.systemIdleSeconds();
+
+      // Unattended for 2h+: drop the open idle period (the server records the whole stretch as
+      // one "not in use" record) and stop logging until input comes back.
+      if (idleSeconds >= AWAY_AFTER_SECONDS) {
+        if (!this.away) {
+          console.log('Device unattended for 2h+: pausing logs and screenshots');
+          this.away = true;
+          this.currentActivity = null;
+          this.activityQueue = this.activityQueue.filter((a) => !a.isIdle);
+        }
+        return;
+      }
+      if (this.away) {
+        console.log('Device in use again: resuming tracking');
+        this.away = false;
+        this.currentActivity = null;
+      }
+
+      // Real idle detection: no keyboard/mouse input (a window being open is not activity).
+      if (idleSeconds * 1000 > this.idleThreshold) {
+        this.lastActiveTime = Date.now() - idleSeconds * 1000;
+        this.handleIdleState();
+        return;
+      }
+
       const activeWindow = await activeWin();
 
       if (!activeWindow) {
@@ -149,7 +185,7 @@ class ActivityTracker {
   }
 
   async sendActivities() {
-    if (this.activityQueue.length === 0) return;
+    if (this.away || this.activityQueue.length === 0) return;
 
     // End current activity before sending
     if (this.currentActivity) {
@@ -162,7 +198,7 @@ class ActivityTracker {
     console.log(`Sending ${activities.length} activities...`);
 
     try {
-      await this.apiClient.sendActivities(activities, this.lastScreenshot);
+      await this.apiClient.sendActivities(activities, this.lastScreenshot, this.systemIdleSeconds());
       console.log('Activities sent successfully');
 
       // Clear screenshot after successful send
@@ -237,6 +273,12 @@ class ActivityTracker {
   }
 
   async takeScreenshot() {
+    // Unattended: no screenshot, just tell the server the device is still not in use.
+    if (this.away || this.systemIdleSeconds() >= AWAY_AFTER_SECONDS) {
+      try { await this.apiClient.sendHeartbeat(this.systemIdleSeconds(), { deviceName: os.hostname(), ipAddress: this.getLocalIP() }); }
+      catch (error) { console.error('Failed to send heartbeat:', error); }
+      return;
+    }
     try {
       console.log('Taking screenshot...');
 
@@ -267,7 +309,7 @@ class ActivityTracker {
       // screenshot was lost whenever the activity queue was empty.
       this.lastScreenshot = capturedScreenshot;
       const current = this.currentActivity || {};
-      await this.apiClient.sendScreenshot(capturedScreenshot, {
+      await this.apiClient.sendScreenshot(capturedScreenshot, this.systemIdleSeconds(), {
         windowTitle: current.windowTitle,
         applicationName: current.applicationName,
         url: current.url,

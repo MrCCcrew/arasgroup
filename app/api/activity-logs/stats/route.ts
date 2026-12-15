@@ -42,6 +42,12 @@ export async function GET(request: NextRequest) {
       },
     });
 
+    // The "device not in use" record (unattended for 2h+) is reported on its own, not as idle time.
+    const AWAY_APP = "الجهاز غير مستخدم";
+    const awaySeconds = logs.filter((l) => l.applicationName === AWAY_APP).reduce((t, l) => t + (l.durationSeconds || 0), 0);
+    const awayPeriods = logs.filter((l) => l.applicationName === AWAY_APP).map((l) => ({ start: l.startTime.toISOString(), end: (l.endTime ?? l.startTime).toISOString(), seconds: l.durationSeconds || 0 }));
+    logs.splice(0, logs.length, ...logs.filter((l) => l.applicationName !== AWAY_APP));
+
     // Calculate stats
     const totalLogs = logs.length;
     const totalActiveSeconds = logs
@@ -131,6 +137,9 @@ export async function GET(request: NextRequest) {
         firstActivity: first ? (first as Date).toISOString() : null,
         lastActivity: last ? (last as Date).toISOString() : null,
         screenshotCount,
+        awaySeconds,
+        awayTime: formatDuration(awaySeconds),
+        awayPeriods,
       },
     });
   } catch (error) {
