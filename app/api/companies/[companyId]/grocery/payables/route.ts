@@ -5,7 +5,9 @@ import { prisma } from "@/lib/db";
 import { retailEnabledCompany } from "@/lib/retail/activity";
 import { assertCompanyAccess, assertPermission, requireRequestSession } from "@/lib/auth/access";
 import { createJournalEntry, getCurrentFiscalYear, postJournalEntry } from "@/lib/accounting/journal-engine";
+import { hasPermission } from "@/lib/auth/permissions";
 import { uploadToR2 } from "@/lib/storage/r2";
+import { deletePayableInvoice, deletePayableSettlement, PayableError, paymentCode, SETTLEMENT_METHODS, updatePayableInvoice, updatePayableSettlement } from "@/lib/retail/payable-changes";
 
 const extensions: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "application/pdf": "pdf" };
 
@@ -19,10 +21,6 @@ function inventoryCode(type: string) {
   if (type === "BARBER_SALON") return "5109"; // salons carry no stock: purchases are expensed
   return "1060";
 }
-// A supplier is paid from the cash box (CASH) or from the bank: by KNET card, by a payment
-// link (LINK), or by transfer (BANK, older records).
-const SETTLEMENT_METHODS = ["CASH", "KNET", "LINK", "BANK"];
-function paymentCode(method: string) { return method === "CASH" ? "1000" : "1010"; }
 
 async function access(request: NextRequest, companyId: string, action: "VIEW" | "CREATE") {
   const session = await requireRequestSession(request);
@@ -44,7 +42,8 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     where: { companyId, paymentMethod: "CREDIT" },
     include: { settlements: { orderBy: { date: "desc" } } }, orderBy: [{ outstandingAmount: "desc" }, { date: "desc" }],
   });
-  return NextResponse.json({ success: true, data: invoices.map((invoice) => ({ ...invoice, amount: Number(invoice.amount), outstandingAmount: Number(invoice.outstandingAmount), settlements: invoice.settlements.map((item) => ({ ...item, amount: Number(item.amount) })) })) });
+  const can = { edit: hasPermission(current.session, "GROCERY", "UPDATE", { companyId }), delete: hasPermission(current.session, "GROCERY", "DELETE", { companyId }) };
+  return NextResponse.json({ success: true, can, data: invoices.map((invoice) => ({ ...invoice, amount: Number(invoice.amount), outstandingAmount: Number(invoice.outstandingAmount), settlements: invoice.settlements.map((item) => ({ ...item, amount: Number(item.amount) })) })) });
 }
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ companyId: string }> }) {
@@ -115,4 +114,48 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     if (message === "Credit invoice was not found") return NextResponse.json({ success: false, error: "الفاتورة الآجلة غير موجودة" }, { status: 404 });
     return NextResponse.json({ success: false, error: "Unable to save payable" }, { status: 500 });
   }
+}
+
+/** Editing and deleting are for the office (GROCERY permission), not the operations employee. */
+async function managerAccess(request: NextRequest, companyId: string, action: "UPDATE" | "DELETE") {
+  const session = await requireRequestSession(request); if (session instanceof NextResponse) return session;
+  return assertCompanyAccess(session, companyId) ?? assertPermission(session, "GROCERY", action, { companyId }) ?? session;
+}
+
+function changeFailed(error: unknown) {
+  if (error instanceof PayableError) return NextResponse.json({ success: false, error: error.message }, { status: error.status });
+  console.error("Payable change failed", error);
+  return NextResponse.json({ success: false, error: "تعذر حفظ التغيير؛ لم يتغير شيء، حاول تاني" }, { status: 500 });
+}
+
+export async function PATCH(request: NextRequest, { params }: { params: Promise<{ companyId: string }> }) {
+  const { companyId } = await params; const session = await managerAccess(request, companyId, "UPDATE"); if (session instanceof NextResponse) return session;
+  try {
+    const form = await request.formData();
+    const text = (name: string) => String(form.get(name) ?? "").trim();
+    const kind = text("kind"); const id = text("id"); const date = new Date(text("date")); const amount = Math.round(Number(text("amount")) * 1000) / 1000; const notes = text("notes") || null;
+    if (!id || !["INVOICE", "SETTLEMENT"].includes(kind) || Number.isNaN(date.getTime()) || !Number.isFinite(amount) || amount <= 0) throw new PayableError("راجع التاريخ والقيمة");
+    const supplierName = text("supplierName"); const invoiceNumber = text("invoiceNumber"); const paymentMethod = text("paymentMethod");
+    if (kind === "INVOICE" && (!supplierName || !invoiceNumber)) throw new PayableError("اكتب اسم المورد ورقم الفاتورة");
+    if (kind === "SETTLEMENT" && !SETTLEMENT_METHODS.includes(paymentMethod)) throw new PayableError("اختر طريقة السداد");
+    // The document is optional here: without a new file the saved one stays.
+    const file = form.get("file"); let fileUrl: string | undefined;
+    if (file instanceof File && file.size > 0) {
+      if (!extensions[file.type] || file.size > 10 * 1024 * 1024) throw new PayableError("ارفق PDF أو صورة حتى 10 ميجا");
+      fileUrl = await uploadToR2(`grocery/${companyId}/payables-${nanoid(12)}.${extensions[file.type]}`, Buffer.from(await file.arrayBuffer()), file.type);
+    }
+    if (kind === "INVOICE") await updatePayableInvoice(companyId, session.id, id, { supplierName, invoiceNumber, date, amount, notes, fileUrl });
+    else await updatePayableSettlement(companyId, session.id, id, { date, amount, paymentMethod, notes, fileUrl });
+    return NextResponse.json({ success: true });
+  } catch (error) { return changeFailed(error); }
+}
+
+export async function DELETE(request: NextRequest, { params }: { params: Promise<{ companyId: string }> }) {
+  const { companyId } = await params; const session = await managerAccess(request, companyId, "DELETE"); if (session instanceof NextResponse) return session;
+  try {
+    const body = await request.json().catch(() => null); const id = String(body?.id ?? "");
+    if (!id || !["INVOICE", "SETTLEMENT"].includes(body?.kind)) throw new PayableError("اختر الفاتورة أو السداد");
+    if (body.kind === "INVOICE") await deletePayableInvoice(companyId, session.id, id); else await deletePayableSettlement(companyId, session.id, id);
+    return NextResponse.json({ success: true });
+  } catch (error) { return changeFailed(error); }
 }

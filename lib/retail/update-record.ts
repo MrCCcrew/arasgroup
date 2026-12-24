@@ -2,6 +2,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { reverseJournalEntry } from "@/lib/accounting/journal-engine";
 import { postRetailEntry } from "@/lib/retail/posting";
+import { releasePayableInvoice, updatePayableInvoice } from "@/lib/retail/payable-changes";
 
 export type RetailKind = "PURCHASE" | "EXPENSE" | "SALE" | "DEPOSIT";
 
@@ -17,6 +18,11 @@ export async function retailRecord(kind: RetailKind, id: string) {
   if (kind === "EXPENSE") return prisma.groceryOperatingExpense.findUnique({ where: { id } });
   if (kind === "SALE") return prisma.grocerySaleInvoice.findUnique({ where: { id } });
   return prisma.groceryDepositReceipt.findUnique({ where: { id } });
+}
+
+/** The record's posted journal. Its earlier reversals share the same reference but are not automatic. */
+export function activeRetailJournal(companyId: string, refId: string) {
+  return prisma.journalEntry.findFirst({ where: { companyId, refModule: "grocery", refId, status: "POSTED", isDeleted: false, isReversed: false, isAutomatic: true }, select: { id: true } });
 }
 
 /** Kuwait calendar day (YYYY-MM-DD) of a moment. */
@@ -35,10 +41,20 @@ export function retailUpdateError(data: RetailUpdate): string | null {
 export async function updateRetailRecord(companyId: string, userId: string, data: RetailUpdate, record: NonNullable<Awaited<ReturnType<typeof retailRecord>>>) {
   const financialRecord = record as { date: Date; amount?: unknown; paymentMethod?: string; branchId?: string | null };
   const prior = { date: financialRecord.date, amount: Number(financialRecord.amount ?? 0), paymentMethod: financialRecord.paymentMethod ?? (data.kind === "DEPOSIT" ? "BANK" : "CASH") };
-  const journal = await prisma.journalEntry.findFirst({ where: { companyId, refModule: "grocery", refId: data.id, status: "POSTED", isDeleted: false, isReversed: false }, select: { id: true } });
-  if (journal) await reverseJournalEntry(journal.id, userId);
+  const isCreditInvoice = data.kind === "PURCHASE" && prior.paymentMethod === "CREDIT";
+  // A credit invoice has an outstanding balance, settlements and its own journals.
+  if (isCreditInvoice && data.paymentMethod === "CREDIT") {
+    const { supplierName } = record as { supplierName: string | null };
+    await updatePayableInvoice(companyId, userId, data.id, { supplierName, invoiceNumber: data.reference, date: data.date, amount: data.amount, notes: data.notes || null });
+    return prisma.groceryPurchaseInvoice.findUnique({ where: { id: data.id } });
+  }
+  if (isCreditInvoice) await releasePayableInvoice(companyId, userId, data.id);
+  else {
+    const journal = await activeRetailJournal(companyId, data.id);
+    if (journal) await reverseJournalEntry(journal.id, userId);
+  }
   let updated;
-  if (data.kind === "PURCHASE") updated = await prisma.groceryPurchaseInvoice.update({ where: { id: data.id }, data: { invoiceNumber: data.reference, date: data.date, amount: data.amount, paymentMethod: data.paymentMethod, notes: data.notes || null } });
+  if (data.kind === "PURCHASE") updated = await prisma.groceryPurchaseInvoice.update({ where: { id: data.id }, data: { invoiceNumber: data.reference, date: data.date, amount: data.amount, paymentMethod: data.paymentMethod, notes: data.notes || null, ...(isCreditInvoice ? { outstandingAmount: 0 } : {}) } });
   else if (data.kind === "EXPENSE") updated = await prisma.groceryOperatingExpense.update({ where: { id: data.id }, data: { reference: data.reference, date: data.date, amount: data.amount, paymentMethod: data.paymentMethod, notes: data.notes || null } });
   else if (data.kind === "SALE") updated = await prisma.grocerySaleInvoice.update({ where: { id: data.id }, data: { invoiceNumber: data.reference, date: data.date, amount: data.amount, paymentMethod: data.paymentMethod, notes: data.notes || null } });
   else updated = await prisma.groceryDepositReceipt.update({ where: { id: data.id }, data: { date: data.date, amount: data.amount, paymentMethod: data.paymentMethod, notes: data.reference } });

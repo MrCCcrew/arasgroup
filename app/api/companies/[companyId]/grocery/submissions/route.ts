@@ -7,7 +7,8 @@ import { assertCompanyAccess, assertPermission, requireRequestSession } from "@/
 import { createJournalEntry, getCurrentFiscalYear, postJournalEntry, reverseJournalEntry } from "@/lib/accounting/journal-engine";
 import { isRetailActivity, retailEnabledCompany, resolveRetailActivity } from "@/lib/retail/activity";
 import { postRetailEntry } from "@/lib/retail/posting";
-import { retailRecord, retailUpdateError, retailUpdateSchema, updateRetailRecord } from "@/lib/retail/update-record";
+import { deletePayableInvoice, PayableError } from "@/lib/retail/payable-changes";
+import { activeRetailJournal, retailRecord, retailUpdateError, retailUpdateSchema, updateRetailRecord } from "@/lib/retail/update-record";
 
 type Kind = "PURCHASE" | "EXPENSE" | "SALE" | "DEPOSIT" | "STATEMENT";
 const KINDS: Kind[] = ["PURCHASE", "EXPENSE", "SALE", "DEPOSIT", "STATEMENT"];
@@ -110,7 +111,12 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
   const body = await request.json().catch(() => null); const kind = String(body?.kind ?? "") as Kind; const id = String(body?.id ?? "");
   if (!KINDS.includes(kind) || !id) return NextResponse.json({ success: false, error: "Invalid record" }, { status: 400 });
   const record = await recordFor(kind, id); if (!record || record.companyId !== companyId) return NextResponse.json({ success: false, error: "Record not found" }, { status: 404 });
-  const journal = await prisma.journalEntry.findFirst({ where: { companyId, refModule: "grocery", refId: id, status: "POSTED", isDeleted: false, isReversed: false }, select: { id: true } });
+  if (kind === "PURCHASE" && (record as { paymentMethod?: string }).paymentMethod === "CREDIT") {
+    // Credit invoices have settlements and their own journals; the payable rules apply here too.
+    try { await deletePayableInvoice(companyId, session.id, id); return NextResponse.json({ success: true }); }
+    catch (error) { if (error instanceof PayableError) return NextResponse.json({ success: false, error: error.message }, { status: error.status }); throw error; }
+  }
+  const journal = await activeRetailJournal(companyId, id);
   if (journal) await reverseJournalEntry(journal.id, session.id);
   if (kind === "PURCHASE") await prisma.groceryPurchaseInvoice.delete({ where: { id } }); else if (kind === "EXPENSE") await prisma.groceryOperatingExpense.delete({ where: { id } }); else if (kind === "SALE") await prisma.grocerySaleInvoice.delete({ where: { id } }); else if (kind === "DEPOSIT") await prisma.groceryDepositReceipt.delete({ where: { id } }); else await prisma.groceryBankStatement.delete({ where: { id } });
   // نحفظ بيانات السجل المحذوف علشان لو اتستورد تاني من كشف الحساب نعرف إنه اتحذف قبل كده
