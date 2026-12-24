@@ -54,7 +54,7 @@ export async function updateRetailRecord(companyId: string, userId: string, data
     if (journal) await reverseJournalEntry(journal.id, userId);
   }
   let updated;
-  if (data.kind === "PURCHASE") updated = await prisma.groceryPurchaseInvoice.update({ where: { id: data.id }, data: { invoiceNumber: data.reference, date: data.date, amount: data.amount, paymentMethod: data.paymentMethod, notes: data.notes || null, ...(isCreditInvoice ? { outstandingAmount: 0 } : {}) } });
+  if (data.kind === "PURCHASE") updated = await prisma.groceryPurchaseInvoice.update({ where: { id: data.id }, data: { invoiceNumber: data.reference, date: data.date, amount: data.amount, paymentMethod: data.paymentMethod, notes: data.notes || null, outstandingAmount: data.paymentMethod === "CREDIT" ? data.amount : 0 } });
   else if (data.kind === "EXPENSE") updated = await prisma.groceryOperatingExpense.update({ where: { id: data.id }, data: { reference: data.reference, date: data.date, amount: data.amount, paymentMethod: data.paymentMethod, notes: data.notes || null } });
   else if (data.kind === "SALE") updated = await prisma.grocerySaleInvoice.update({ where: { id: data.id }, data: { invoiceNumber: data.reference, date: data.date, amount: data.amount, paymentMethod: data.paymentMethod, notes: data.notes || null } });
   else updated = await prisma.groceryDepositReceipt.update({ where: { id: data.id }, data: { date: data.date, amount: data.amount, paymentMethod: data.paymentMethod, notes: data.reference } });

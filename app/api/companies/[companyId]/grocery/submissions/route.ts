@@ -82,7 +82,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       if (existing) return NextResponse.json({ success: true, alreadyExists: true, data: existing });
     }
     const fileUrl = hasFile ? await uploadToR2(`grocery/${companyId}/${kind.toLowerCase()}-${nanoid(12)}.${EXTENSIONS[file.type]}`, Buffer.from(await file.arrayBuffer()), file.type) : null;
-    const record = kind === "PURCHASE" ? await prisma.groceryPurchaseInvoice.create({ data: { companyId, branchId: resolved.branch?.id ?? null, invoiceNumber: reference, date: new Date(dateText), amount, paymentMethod, fileUrl, notes, createdById: session.id } })
+    const record = kind === "PURCHASE" ? await prisma.groceryPurchaseInvoice.create({ data: { companyId, branchId: resolved.branch?.id ?? null, invoiceNumber: reference, date: new Date(dateText), amount, outstandingAmount: paymentMethod === "CREDIT" ? amount : 0, paymentMethod, fileUrl, notes, createdById: session.id } })
       : kind === "EXPENSE" ? await prisma.groceryOperatingExpense.create({ data: { companyId, branchId: resolved.branch?.id ?? null, reference, date: new Date(dateText), amount, paymentMethod, fileUrl, notes, createdById: session.id } })
       : kind === "SALE" ? await prisma.grocerySaleInvoice.create({ data: { companyId, branchId: resolved.branch?.id ?? null, invoiceNumber: reference, date: new Date(dateText), amount, paymentMethod, inventoryCost: 0, fileUrl, notes, createdById: session.id } })
       : kind === "DEPOSIT" ? await prisma.groceryDepositReceipt.create({ data: { companyId, branchId: resolved.branch?.id ?? null, date: new Date(dateText), amount, paymentMethod, fileUrl, notes: reference, createdById: session.id } })

@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { S3Client } from "@aws-sdk/client-s3";
 import { NextRequest } from "next/server";
 import { prisma } from "../lib/db";
 import { initializeCompanyChart } from "../lib/accounting/company-chart";
 import { createJournalEntry, getCurrentFiscalYear, postJournalEntry } from "../lib/accounting/journal-engine";
 import { DELETE, GET, PATCH } from "../app/api/companies/[companyId]/grocery/payables/route";
-import { DELETE as removeRecord, PATCH as patchRecord } from "../app/api/companies/[companyId]/grocery/submissions/route";
+import { DELETE as removeRecord, PATCH as patchRecord, POST as addRecord } from "../app/api/companies/[companyId]/grocery/submissions/route";
 import { postRetailEntry } from "../lib/retail/posting";
 
 /** Editing and deleting credit invoices and settlements must keep the payable and the ledger equal. */
@@ -101,6 +102,20 @@ async function main() {
     await postRetailEntry({ companyId, userId: user.id, date: e.date, kind: "PURCHASE", amount: 10, paymentMethod: "CASH", refId: e.id });
     for (const amount of [20, 30, 40, 50]) { await status(await editRecord(e.id, { reference: "E1", amount, paymentMethod: "CASH" }), 200); await ledger(amount, 0, amount, 0); }
     await status(await removeOps(e.id), 200); await ledger(0, 0, 0, 0);
+    // A purchase switched to credit is owed in full, and going back to paid clears the balance.
+    const g = await prisma.groceryPurchaseInvoice.create({ data: { companyId, invoiceNumber: "G1", date: new Date("2026-11-26"), amount: 12, paymentMethod: "CASH", createdById: user.id } });
+    await postRetailEntry({ companyId, userId: user.id, date: g.date, kind: "PURCHASE", amount: 12, paymentMethod: "CASH", refId: g.id });
+    await status(await editRecord(g.id, { reference: "G1", amount: 14, paymentMethod: "CREDIT" }), 200); near(await outstanding(g.id), 14, "outstanding"); await ledger(14, 14, 0, 0);
+    await status(await editRecord(g.id, { reference: "G1", amount: 14, paymentMethod: "CASH" }), 200); near(await outstanding(g.id), 0, "outstanding");
+    await status(await removeOps(g.id), 200); await ledger(0, 0, 0, 0);
+    // Recording a purchase from the operations page (salon sales aside, a document is required, so storage is stubbed).
+    const record = async (reference: string, paymentMethod: string) => { const form = new FormData(); for (const [k, v] of Object.entries({ kind: "PURCHASE", date: "2026-11-26", reference, amount: "33", paymentMethod })) form.set(k, v); form.set("file", new File(["x"], "x.pdf", { type: "application/pdf" })); return (await status(await addRecord(new NextRequest(url, { method: "POST", headers: admin, body: form }), ctx()), 201)).data.id as string; };
+    const realSend = S3Client.prototype.send; S3Client.prototype.send = (async () => ({})) as typeof realSend;
+    try {
+      const h1 = await record("H1", "CREDIT"); const h2 = await record("H2", "CASH");
+      near(await outstanding(h1), 33, "outstanding"); near(await outstanding(h2), 0, "outstanding"); await ledger(66, 33, 33, 0);
+      await status(await removeOps(h1), 200); await status(await removeOps(h2), 200); await ledger(0, 0, 0, 0);
+    } finally { S3Client.prototype.send = realSend; }
     const f = await addInvoice("F1", 15); await status(await removeOps(f), 200); await ledger(0, 0, 0, 0);
     console.log("payable changes: all checks passed");
   } finally {
