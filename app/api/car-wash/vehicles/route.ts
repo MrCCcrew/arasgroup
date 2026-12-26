@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
+import { resolveCarWashDriver } from "@/lib/car-wash/assigned-driver";
 import { z } from "zod";
 import { assertCompanyAccess, assertPermission, requireRequestSession } from "@/lib/auth/access";
 import { getAccessibleBranchIds } from "@/lib/auth/permissions";
@@ -165,18 +166,7 @@ export async function POST(request: NextRequest) {
       });
 
       if (data.assignedDriverEmployeeId) {
-        const assignedDriver = await tx.carWashWorker.findFirst({
-          where: {
-            employeeId: data.assignedDriverEmployeeId,
-            companyId: data.companyId,
-            role: { in: ["DRIVER", "CAR_WASH_DRIVER"] },
-          },
-          select: { id: true },
-        });
-
-        if (!assignedDriver) {
-          throw new Error("السائق المختار غير موجود ضمن سائقي شركة الغسيل");
-        }
+        const assignedDriver = await resolveCarWashDriver(tx, data.companyId, data.assignedDriverEmployeeId);
 
         await tx.carWashWorker.updateMany({
           where: {
