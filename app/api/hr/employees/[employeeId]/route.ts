@@ -86,6 +86,7 @@ export async function GET(_req: NextRequest, { params }: Ctx) {
       where: { id: employeeId, isDeleted: false },
       include: {
         branch: { select: { nameAr: true } },
+        temporaryPermits: { where: { endedAt: null, renewed: false }, select: { endDate: true, durationMonths: true, sponsorFileNumber: true, startDate: true }, take: 1 },
         investor: { select: { id: true, nameAr: true, nameEn: true } },
         license: { select: { id: true, commercialNameAr: true, licenseNumber: true, unifiedEntityNumber: true } },
         residencyLicense: { select: { id: true, commercialNameAr: true, licenseNumber: true, unifiedEntityNumber: true } },

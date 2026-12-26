@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import { workInjuryQuarterExpiryDate } from "@/lib/licenses/work-injury";
+import { permitsToRenew } from "@/lib/hr/temporary-permits";
 import { ExpiryAlertsPanelClient } from "./ExpiryAlertsPanelClient";
 import { licenseFocusQuery, WORK_INJURY_FOCUS_QUERY } from "./companies/[companyId]/hr/expiry-alerts/data";
 
@@ -224,6 +225,21 @@ export async function getExpiryAlerts(companyIds: string[]): Promise<{ alerts: A
         });
       }
     }
+  }
+
+  for (const permit of await permitsToRenew(companyIds)) {
+    alerts.push({
+      key: `permit-${permit.id}`,
+      entityLabel: permit.employee.nameAr,
+      expiryLabel: "إذن عمل مؤقت",
+      daysLeft: permit.daysLeft,
+      companyId: permit.companyId,
+      companyName: permit.company.nameAr,
+      href: `/dashboard/companies/${permit.companyId}/hr/temporary-permits`,
+      category: "employee",
+      linkedLicense: `ملف ${permit.sponsorFileNumber}`,
+      responsibleName: null,
+    });
   }
 
   for (const veh of vehicles) {

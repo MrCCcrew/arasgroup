@@ -57,6 +57,7 @@ export async function checkTransfer(db: Db, employee: TransferEmployee, toCompan
   if (employee.driver || employee.carWashWorker) blockers.push("السائقون وعمال الغسيل ليهم محفظة وعمليات على شركتهم، ولا يمكن نقلهم من هنا");
   if (!getAllowedEmployeeTypes(target.type).some((type) => type === employee.type)) blockers.push("نوع الموظف غير مسموح في الشركة الجديدة");
   if (installments.length) blockers.push(`عليه أقساط سلف لم تُخصم بعد: ${installments.reduce((sum, row) => sum + Number(row.amount), 0).toFixed(3)} د.ك — سدّدها أو ألغِ السلفة أولاً`);
+  if (await db.temporaryWorkPermit.count({ where: { companyId, employeeId, endedAt: null } })) blockers.push("شغال بإذن عمل مؤقت على الشركة الحالية — انهِ الإذن من «أذون العمل المؤقتة» أولاً");
   if (custodies) blockers.push(`معه عهد مفتوحة: ${custodies} — سلّمها أولاً`);
   if (vehicles) blockers.push(`مركبات مسلّمة له: ${vehicles} — افصلها عنه أولاً`);
   if (drafts.length) blockers.push(`موجود في مسير رواتب لسه مسودة: ${drafts.map(({ batch }) => `${batch.month}/${batch.year}`).join("، ")} — اعتمده أو شيله منه أولاً`);

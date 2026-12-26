@@ -4,6 +4,7 @@ import Link from "next/link";
 import { AlertTriangle, Plus, Printer, Search, X } from "lucide-react";
 import { redirect } from "next/navigation";
 import { Header } from "@/components/layout/header";
+import { PermitBadge } from "@/components/hr/permit-badge";
 import { getSession } from "@/lib/auth/session";
 import { prisma } from "@/lib/db";
 import { getLocale } from "@/lib/i18n";
@@ -157,6 +158,7 @@ export default async function EmployeesPage({ params, searchParams }: Props) {
       where: employeeListWhere(companyId, query, branchIds),
       include: {
         branch: { select: { nameAr: true, nameEn: true } },
+        temporaryPermits: { where: { endedAt: null, renewed: false }, select: { endDate: true, durationMonths: true, sponsorFileNumber: true, startDate: true }, take: 1 },
         investor: { select: { nameAr: true, nameEn: true } },
         position: { select: { nameAr: true, nameEn: true } },
         license: {
@@ -437,6 +439,7 @@ export default async function EmployeesPage({ params, searchParams }: Props) {
                           <div>
                             <p className="font-medium">{employee.nameAr}</p>
                             {employee.nameEn ? <p className="text-xs text-muted-foreground">{employee.nameEn}</p> : null}
+                            <PermitBadge permit={employee.temporaryPermits[0]} locale={locale} />
                           </div>
                         </td>
 

@@ -118,6 +118,7 @@ export async function GET(request: NextRequest) {
       },
       include: {
         branch: { select: { id: true, nameAr: true } },
+        temporaryPermits: { where: { endedAt: null, renewed: false }, select: { endDate: true, durationMonths: true, sponsorFileNumber: true, startDate: true }, take: 1 },
         license: { select: { id: true, commercialNameAr: true, licenseNumber: true } },
         licenseAssignments: {
           select: { licenseId: true, license: { select: { commercialNameAr: true, licenseNumber: true } } },

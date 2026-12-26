@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import { kuwaitNow } from "@/lib/utils";
+import { permitsToRenew } from "@/lib/hr/temporary-permits";
 import { isWorkInjuryDueSoon, workInjuryQuarterExpiryDate } from "@/lib/licenses/work-injury";
 
 type NotificationSeedInput = {
@@ -242,6 +243,19 @@ export async function regenerateNotifications() {
     }
     return jobs;
   }));
+
+  const permitCompanies = await prisma.temporaryWorkPermit.findMany({ where: { endedAt: null, renewed: false }, distinct: ["companyId"], select: { companyId: true } });
+  await Promise.all((await permitsToRenew(permitCompanies.map((row) => row.companyId))).map((permit) => upsertNotification({
+    type: "TEMPORARY_PERMIT_EXPIRY",
+    uniqueKey: `temporary-permit:${permit.id}:${permit.endDate.toISOString().slice(0, 10)}`,
+    titleAr: permit.daysLeft < 0 ? "إذن عمل مؤقت انتهى" : "تنبيه انتهاء إذن عمل مؤقت",
+    titleEn: permit.daysLeft < 0 ? "Temporary work permit expired" : "Temporary work permit expiry alert",
+    messageAr: `إذن العمل المؤقت للموظف ${permit.employee.nameAr} ${permit.daysLeft < 0 ? "انتهى" : "ينتهي قريباً"}`,
+    messageEn: `Temporary work permit for ${permit.employee.nameEn ?? permit.employee.nameAr} ${permit.daysLeft < 0 ? "has expired" : "is expiring soon"}`,
+    companyId: permit.companyId, branchId: permit.employee.branchId ?? undefined, employeeId: permit.employeeId,
+    entityType: "EMPLOYEE", entityId: permit.employeeId, dueDate: permit.endDate, severity: permit.daysLeft < 0 ? "DANGER" : "WARNING",
+    targetRole: "ADMINISTRATIVE_AFFAIRS", refModule: "hr", refId: permit.id,
+  })));
 
   await Promise.all(licenses.flatMap((license) => {
     const jobs: Promise<unknown>[] = [];

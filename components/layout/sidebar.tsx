@@ -115,6 +115,7 @@ function buildCompanyNav(base: string): NavItem[] {
           iconColor: "orange",
           children: [
             { href: `${base}/hr/positions`, labelKey: "nav.positions", icon: <FileText size={14} />, iconColor: "orange" },
+            { href: `${base}/hr/temporary-permits`, labelKey: "nav.temporaryPermits", icon: <FileText size={14} />, iconColor: "orange" },
             { href: `${base}/hr/salaries`, labelKey: "nav.salaries", icon: <Wallet size={14} />, iconColor: "orange" },
             { href: `${base}/hr/tickets`, labelKey: "nav.tickets", icon: <FileText size={14} />, iconColor: "orange" },
           ],

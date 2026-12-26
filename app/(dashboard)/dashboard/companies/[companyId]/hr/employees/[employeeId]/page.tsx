@@ -93,6 +93,7 @@ type AttachmentTypeOption = {
 };
 
 interface Employee {
+  temporaryPermits?: { startDate: string; endDate: string; sponsorFileNumber: string }[];
   id: string;
   nameAr: string;
   nameEn?: string;
@@ -295,6 +296,13 @@ export default function EmployeeDetailPage() {
             {employee.residencyExpiry && <Row label={locale === "en" ? "Residency expiry" : "انتهاء الإقامة"} value={formatDate(employee.residencyExpiry, locale === "en" ? "en-US" : "ar-KW")} />}
             {employee.licenseNumber && <Row label={locale === "en" ? "License No." : "رقم الرخصة"} value={employee.licenseNumber} />}
             {employee.baseSalary !== undefined && <Row label={locale === "en" ? "Base salary" : "الراتب الأساسي"} value={formatKWD(Number(employee.baseSalary), locale === "en" ? "en-US" : "ar-KW")} />}
+            {employee.temporaryPermits?.[0] && (
+              <div className="col-span-2 rounded-lg bg-violet-50 p-3 text-violet-900 md:col-span-3">
+                <Link href={`/dashboard/companies/${companyId}/hr/temporary-permits`} className="font-bold underline">{locale === "en" ? "Temporary work permit" : "إذن عمل مؤقت"}</Link>
+                {" · "}{locale === "en" ? "sponsor file" : "ملف الشركة"} {employee.temporaryPermits[0].sponsorFileNumber}
+                {" · "}{employee.temporaryPermits[0].startDate.slice(0, 10)} ← {employee.temporaryPermits[0].endDate.slice(0, 10)}
+              </div>
+            )}
             {employee.joinDate && <Row label={locale === "en" ? "Join date" : "تاريخ الالتحاق"} value={formatDate(employee.joinDate, locale === "en" ? "en-US" : "ar-KW")} />}
             {employee.bankAccountNumber && <Row label={locale === "en" ? "Bank account" : "حساب بنكي"} value={employee.bankAccountNumber} />}
             {employee.notes && (

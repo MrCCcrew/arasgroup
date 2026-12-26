@@ -8,6 +8,7 @@ import { useParams, useRouter } from "next/navigation";
 import { SalaryAdjustmentEditor } from "@/components/hr/salary-adjustment-editor";
 import { adjustmentTotal, type SalaryAdjustment, type SalaryAdjustmentDetails, type SalaryAdjustmentField } from "@/lib/hr/salary-adjustments";
 import { Header } from "@/components/layout/header";
+import { PermitBadge } from "@/components/hr/permit-badge";
 import { useLocale } from "@/components/providers/locale-provider";
 
 // معدّل الحافز/الخصم لكل طلب فوق/تحت التارجيت (نصف دينار) — ثابت للجميع
@@ -35,6 +36,7 @@ interface Employee {
   baseSalary: number | null;
   actualSalary: number | null;
   driver: DriverInfo | null;
+  temporaryPermits?: { endDate: string }[];
 }
 
 // سطر راتب — يحمل التفصيل الكامل للسائقين والحقول البسيطة لباقي الموظفين
@@ -497,7 +499,7 @@ export default function NewSalaryBatchPage() {
                           const typeLabel = employeeTypeLabels[emp.type]?.[ar ? "ar" : "en"] ?? emp.type;
                           return (
                             <tr key={line.employeeId} className="border-b border-border">
-                              <td className="px-3 py-2 font-medium">{emp.nameAr}</td>
+                              <td className="px-3 py-2 font-medium">{emp.nameAr}<PermitBadge permit={emp.temporaryPermits?.[0]} locale={ar ? "ar" : "en"} /></td>
                               <td className="px-3 py-2 text-xs text-muted-foreground">{typeLabel}</td>
                               <td className="px-3 py-2">
                                 <input type="number" step="0.001" min="0" value={line.baseAmount} onChange={(e) => setLineField(line.employeeId, "baseAmount", e.target.value)} className={numInput} dir="ltr" placeholder="0.000" />

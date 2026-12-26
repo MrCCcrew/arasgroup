@@ -2,6 +2,7 @@
 // READ-ONLY: every query here is a count/groupBy; nothing is written. Each task is shown only
 // when the user holds the matching permission for that company (same checks the pages use).
 import { prisma } from "@/lib/db";
+import { permitsToRenew } from "@/lib/hr/temporary-permits";
 import { hasPermission, type Module } from "@/lib/auth/permissions";
 import type { SessionUser } from "@/lib/types";
 
@@ -106,7 +107,7 @@ export async function getAssistantTasks(session: SessionUser, focusCompanyId?: s
     depositIds.length && now.getHours() >= 15 ? prisma.deliveryDailyOrder.groupBy({ by: ["companyId"], where: { companyId: { in: depositIds }, date: { gte: new Date(startOfToday.getTime() - DAY) } }, _count: { _all: true } }) : none,
     carWashIds.length ? prisma.carWashDailyOperation.groupBy({ by: ["companyId"], where: { companyId: { in: carWashIds }, status: "OPEN", date: { lt: startOfToday } }, _count: { _all: true } }) : none,
     hrIds.length ? prisma.employee.groupBy({ by: ["companyId"], where: { ...employeeBase(hrIds), OR: [{ civilId: null }, { civilId: "" }] }, _count: { _all: true } }) : none,
-    hrIds.length ? prisma.employee.groupBy({ by: ["companyId"], where: { ...employeeBase(hrIds), residencyExpiry: null, NOT: [{ nationality: { contains: "كويت" } }, { nationality: { contains: "Kuwait" } }] }, _count: { _all: true } }) : none,
+    hrIds.length ? prisma.employee.groupBy({ by: ["companyId"], where: { ...employeeBase(hrIds), residencyExpiry: null, temporaryPermits: { none: { endedAt: null } }, NOT: [{ nationality: { contains: "كويت" } }, { nationality: { contains: "Kuwait" } }] }, _count: { _all: true } }) : none,
     salaryIds.length ? prisma.employee.groupBy({ by: ["companyId"], where: { ...employeeBase(salaryIds), baseSalary: null, actualSalary: null }, _count: { _all: true } }) : none,
     licenseIds.length ? prisma.license.groupBy({ by: ["companyId"], where: { companyId: { in: licenseIds }, status: { not: "CANCELLED" }, licenseExpiryDate: null }, _count: { _all: true } }) : none,
     vehicleIds.length ? prisma.vehicle.groupBy({ by: ["companyId"], where: { companyId: { in: vehicleIds }, isActive: true, registrationExpiry: null }, _count: { _all: true } }) : none,
@@ -134,6 +135,12 @@ export async function getAssistantTasks(session: SessionUser, focusCompanyId?: s
 
   // ── HR ──
   push(toMap(resExpired as CountRow[]), (id, n) => ({ area: "hr", severity: "crit", title: "إقامات منتهية", detail: `${n} موظف إقامته انتهت`, href: `${base(id)}/hr/expiry-alerts` }), "res-expired");
+  const permits = await permitsToRenew(hrIds);
+  for (const over of [true, false]) {
+    const counts = new Map<string, number>();
+    for (const permit of permits) if (permit.daysLeft < 0 === over) counts.set(permit.companyId, (counts.get(permit.companyId) ?? 0) + 1);
+    push(counts, (id, n) => ({ area: "hr", severity: over ? "crit" : "warn", title: over ? "أذون عمل مؤقتة منتهية" : "أذون عمل مؤقتة قربت تنتهي", detail: over ? `${n} موظف لسه شغال وإذنه انتهى` : `${n} موظف محتاج تجديد أو إنهاء`, href: `${base(id)}/hr/temporary-permits` }), over ? "permit-expired" : "permit-soon");
+  }
   push(toMap(resSoon as CountRow[]), (id, n) => ({ area: "hr", severity: "warn", title: "إقامات تنتهي خلال 30 يوم", detail: `${n} موظف محتاج تجديد`, href: `${base(id)}/hr/expiry-alerts` }), "res-soon");
   push(toMap(healthSoon as CountRow[]), (id, n) => ({ area: "hr", severity: "warn", title: "بطاقات صحية منتهية أو قريبة", detail: `${n} بطاقة خلال 30 يوم`, href: `${base(id)}/hr/expiry-alerts` }), "health");
   push(toMap(passportSoon as CountRow[]), (id, n) => ({ area: "hr", severity: "info", title: "جوازات منتهية أو قريبة", detail: `${n} جواز خلال 60 يوم`, href: `${base(id)}/hr/expiry-alerts` }), "passport");

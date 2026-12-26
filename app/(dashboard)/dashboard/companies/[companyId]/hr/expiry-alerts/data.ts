@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
 import { getAccessibleBranchIds, hasPermission } from "@/lib/auth/permissions";
 import type { SessionUser } from "@/lib/types";
+import { permitsToRenew } from "@/lib/hr/temporary-permits";
 import type { AlertCategory, ExpiryAlertItem } from "./shared";
 
 export type AlertLocale = "ar" | "en";
@@ -396,7 +397,14 @@ export async function getExpiryAlertsData(session: SessionUser, companyId: strin
     }),
   );
 
-  return [...employeeAlerts, ...vehicleAlerts, ...licenseAlerts, ...workInjuryAlerts].sort((a, b) => {
+  const permitAlerts = (canViewEmployees ? await permitsToRenew([companyId], branchIds) : []).map((permit) => ({
+    ...makeAlert("employee", permit.employeeId, permit.employee.nameAr, en ? `Sponsor file: ${permit.sponsorFileNumber}` : `ملف الشركة: ${permit.sponsorFileNumber}`, en ? "Temporary work permit expiry" : "انتهاء إذن عمل مؤقت", permit.endDate, now, `/dashboard/companies/${companyId}/hr/temporary-permits`, {
+      employeeNumber: permit.employee.employeeNumber, civilId: permit.employee.civilId, phone: permit.employee.phone, salary: permit.employee.baseSalary ? Number(permit.employee.baseSalary) : null,
+    }),
+    daysLeft: permit.daysLeft,
+  }));
+
+  return [...employeeAlerts, ...permitAlerts, ...vehicleAlerts, ...licenseAlerts, ...workInjuryAlerts].sort((a, b) => {
     if (a.daysLeft !== b.daysLeft) return a.daysLeft - b.daysLeft;
     return new Date(a.expiryDate).getTime() - new Date(b.expiryDate).getTime();
   });
