@@ -28,7 +28,7 @@ export async function POST(request: NextRequest, { params }: Props) {
     const body = await request.json() as Record<string, unknown>;
 
     // ── Validate partners sharePercent before touching DB ──────────────────────
-    const partners = body.partners as { nameAr: string; nameEn?: string; civilId?: string; sharePercent: number; isDirector?: boolean }[] | undefined;
+    const partners = body.partners as { nameAr: string; nameEn?: string; civilId?: string; sharePercent: number; nationality?: string; isDirector?: boolean }[] | undefined;
     if (Array.isArray(partners)) {
       for (const p of partners) {
         const sp = Number(p.sharePercent ?? 0);
@@ -69,6 +69,7 @@ export async function POST(request: NextRequest, { params }: Props) {
             nameEn:       p.nameEn  ?? null,
             civilId:      p.civilId ?? null,
             sharePercent: Number(p.sharePercent ?? 0),
+            nationality:  ["KW", "GCC", "OTHER"].includes(p.nationality ?? "") ? p.nationality! : null,
             isDirector:   p.isDirector ?? false,
             sortOrder:    i,
           })),

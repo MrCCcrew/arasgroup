@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { jwtVerify } from "jose";
+import { MANAGERS_CLOSED, isClosedManagersWrite } from "@/lib/archive/managers-closed";
 
 const COOKIE_NAME = "rashid_erp_session";
 const LOCALE_COOKIE_NAME = "rashid_erp_locale";
@@ -50,6 +51,8 @@ export async function middleware(request: NextRequest) {
     }
     return response;
   }
+
+  if (isClosedManagersWrite(request.method, pathname)) return NextResponse.json({ success: false, error: MANAGERS_CLOSED }, { status: 410 });
 
   // Decode JWT to check account type
   try {

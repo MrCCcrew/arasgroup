@@ -196,7 +196,6 @@ export default async function CompanyDashboardPage({ params }: Props) {
 
   const isDelivery = company.type === "DELIVERY";
   const isCarWash = company.type === "CAR_WASH";
-  const isTrading = company.type === "TRADING" || company.type === "GENERAL_TRADING" || company.type === "TRADING_CONTRACTING";
   const companyName = locale === "en" ? company.nameEn ?? company.nameAr : company.nameAr;
   const canViewAccounting = session.isSuperAdmin || hasPermission(session, "ACCOUNTING", "VIEW", { companyId });
 
@@ -239,9 +238,6 @@ export default async function CompanyDashboardPage({ params }: Props) {
 
   if (isCarWash && canDo("VEHICLES", "VIEW"))
     quickLinks.push({ href: `/dashboard/companies/${companyId}/car-wash/vehicles`, label: locale === "en" ? "Vehicles" : "المركبات", color: "rose", icon: <Car size={16} /> });
-
-  if (isTrading && canDo("INVESTOR_CLAIMS", "CREATE"))
-    quickLinks.push({ href: `/dashboard/companies/${companyId}/investors/claims/new`, label: locale === "en" ? "Investor claim" : "مطالبة مسئول", color: "emerald", icon: <Users size={16} /> });
 
   if (canDo("REPORTS", "VIEW"))
     quickLinks.push({ href: `/dashboard/companies/${companyId}/reports`, label: locale === "en" ? "Reports" : "التقارير", color: "amber", icon: <FileText size={16} /> });

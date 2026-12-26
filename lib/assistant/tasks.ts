@@ -58,7 +58,6 @@ export async function getAssistantTasks(session: SessionUser, focusCompanyId?: s
   const incidentIds = ids((c) => can(c.id, "VEHICLES", "DELIVERY_OPERATIONS"));
   const licenseIds = ids((c) => can(c.id, "LICENSES", "ADMINISTRATIVE_AFFAIRS"));
   const vehicleIds = ids((c) => can(c.id, "VEHICLES", "ADMINISTRATIVE_AFFAIRS"));
-  const claimIds = ids((c) => ["GENERAL_TRADING", "TRADING", "TRADING_CONTRACTING"].includes(c.type) && can(c.id, "INVESTOR_CLAIMS"));
   const talabatIds = ids((c) => c.type === "DELIVERY" && can(c.id, "DELIVERY_OPERATIONS", "DELIVERY_REPORTS"));
   const carWashIds = ids((c) => c.type === "CAR_WASH" && can(c.id, "CAR_WASH_OPERATIONS"));
   const approverIds = new Set<string>(accIds.filter((id: string) => hasPermission(session, "ACCOUNTING", "APPROVE", { companyId: id })));
@@ -73,7 +72,7 @@ export async function getAssistantTasks(session: SessionUser, focusCompanyId?: s
     resExpired, resSoon, healthSoon, passportSoon,
     salaryThisMonth,
     invPending, depPending, violPending, incidentsOpen,
-    licSoon, vehSoon, claimsOverdue,
+    licSoon, vehSoon,
     fiscalEnding, reminders,
   ] = await Promise.all([
     accIds.length ? prisma.journalEntry.groupBy({ by: ["companyId"], where: { companyId: { in: accIds }, isDeleted: false, status: "DRAFT" }, _count: { _all: true } }) : none,
@@ -90,7 +89,6 @@ export async function getAssistantTasks(session: SessionUser, focusCompanyId?: s
     incidentIds.length ? prisma.vehicleIncident.groupBy({ by: ["companyId"], where: { companyId: { in: incidentIds }, status: { in: ["OPEN", "IN_REPAIR"] } }, _count: { _all: true } }) : none,
     licenseIds.length ? prisma.license.groupBy({ by: ["companyId"], where: { companyId: { in: licenseIds }, status: { not: "CANCELLED" }, licenseExpiryDate: { lte: in60 } }, _count: { _all: true } }) : none,
     vehicleIds.length ? prisma.vehicle.groupBy({ by: ["companyId"], where: { companyId: { in: vehicleIds }, isActive: true, OR: [{ registrationExpiry: { lte: in30 } }, { insuranceExpiry: { lte: in30 } }] }, _count: { _all: true } }) : none,
-    claimIds.length ? prisma.investorClaim.groupBy({ by: ["companyId"], where: { companyId: { in: claimIds }, status: { in: ["PENDING", "SENT_TO_ACCOUNTANT", "SENT_TO_INVESTOR", "PARTIALLY_COLLECTED"] }, dueDate: { lt: now } }, _count: { _all: true } }) : none,
     accIds.length ? prisma.fiscalYear.findMany({ where: { companyId: { in: accIds }, isCurrent: true, isLocked: false, endDate: { lte: in30 } }, select: { companyId: true, year: true, endDate: true } }) : Promise.resolve([] as { companyId: string; year: number; endDate: Date }[]),
     prisma.reminder.findMany({ where: { userId: session.id, isCompleted: false, dueAt: { lte: new Date(now.getTime() + DAY) } }, select: { id: true, title: true, dueAt: true }, orderBy: { dueAt: "asc" }, take: 5 }),
   ]);
@@ -164,7 +162,6 @@ export async function getAssistantTasks(session: SessionUser, focusCompanyId?: s
   // ── Admin affairs ──
   push(toMap(licSoon as CountRow[]), (id, n) => ({ area: "admin", severity: "warn", title: "تراخيص منتهية أو تنتهي خلال 60 يوم", detail: `${n} ترخيص محتاج متابعة`, href: `${base(id)}/licenses` }), "lic");
   push(toMap(vehSoon as CountRow[]), (id, n) => ({ area: "admin", severity: "warn", title: "تسجيل أو تأمين مركبات قارب على الانتهاء", detail: `${n} مركبة خلال 30 يوم`, href: `${base(id)}/vehicles` }), "veh");
-  push(toMap(claimsOverdue as CountRow[]), (id, n) => ({ area: "admin", severity: "warn", title: "مطالبات مسئولين متأخرة", detail: `${n} مطالبة عدّى ميعادها`, href: `${base(id)}/investors/claims` }), "claims");
 
   push(toMap(talabatDraft as CountRow[]), (id, n) => ({ area: "operations", severity: "warn", title: "تقارير طلبات لم تُرحّل", detail: `${n} تقرير مستورد لسه مسودة`, href: `${base(id)}/delivery/talabat-imports` }), "talabat");
   push(toMap(monthlyDraft as CountRow[]), (id, n) => ({ area: "operations", severity: "warn", title: `التقرير الشهري لـ ${MONTHS_AR[prevMonth - 1]} لم يُعتمد`, detail: `${n} تقرير شهري مسودة`, href: `${base(id)}/delivery/monthly-reports` }), "monthly");

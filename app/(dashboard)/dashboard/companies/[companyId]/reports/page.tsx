@@ -224,6 +224,7 @@ export default async function ReportsPage({ params }: Props) {
       />
 
       <div className="page-container space-y-8">
+        {session.isSuperAdmin && <Link href={`${base}/reports/managers-archive`} className="inline-block text-sm text-muted-foreground underline">{locale === "en" ? "Managers archive (read only)" : "أرشيف المسؤولين والمديرين"}</Link>}
         <ReportSection
           title={locale === "en" ? "Accounting Reports" : "التقارير المالية والمحاسبية"}
           items={accountingReports}

@@ -41,13 +41,6 @@ const ENTITIES: EntityConfig[] = [
     color: "orange",
   },
   {
-    key: "investors",
-    labelAr: "المسئولون والمديرون",
-    description: "المستثمرون وأصحاب الفروع والشركات التابعة",
-    apiPath: "investors",
-    color: "purple",
-  },
-  {
     key: "investor-employees",
     labelAr: "موظفين وعمال المستثمرين",
     description: "الموظفون والعمال المرتبطون بالمسئولين (للحسابات والمطالبات)",

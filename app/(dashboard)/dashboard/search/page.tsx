@@ -55,7 +55,7 @@ export default async function GroupSearchPage({ searchParams }: Props) {
     .map((company) => company.id);
 
   const investorCompanyIds = scopedCompanies
-    .filter((company) => hasPermission(session, "INVESTORS", "VIEW", { companyId: company.id }))
+    .filter(() => false) // managers section is an archive now
     .map((company) => company.id);
 
   const employeeCompanyIds = scopedCompanies
@@ -216,7 +216,6 @@ export default async function GroupSearchPage({ searchParams }: Props) {
               <select name="type" defaultValue={activeType} className="input-field w-full">
                 <option value="all">{text.all}</option>
                 <option value="licenses">{text.licenses}</option>
-                <option value="investors">{text.investors}</option>
                 <option value="employees">{text.employees}</option>
               </select>
             </label>

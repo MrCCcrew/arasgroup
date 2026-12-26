@@ -3275,6 +3275,7 @@ model ContractPartner {
   nameEn       String?
   civilId      String?
   sharePercent Decimal @default(0) @db.Decimal(5, 2)
+  nationality  String? @db.VarChar(8) // KW | GCC | OTHER
   isDirector   Boolean @default(false)
   sortOrder    Int     @default(0)
 

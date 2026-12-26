@@ -133,6 +133,7 @@ function buildCompanyNav(base: string): NavItem[] {
         { href: `${base}/accounting/guide`, labelKey: "nav.accountingGuide", icon: <BookOpen size={14} />, iconColor: "emerald" },
         { href: `${base}/accounting/receipts`, labelKey: "nav.receipts", icon: <ArrowDownToLine size={14} />, iconColor: "emerald" },
         { href: `${base}/accounting/payments`, labelKey: "nav.payments", icon: <ArrowUpFromLine size={14} />, iconColor: "emerald" },
+        { href: `${base}/accounting/partners`, labelKey: "nav.partners", icon: <Users size={14} />, iconColor: "emerald" },
         { href: `${base}/accounting/employee-advances`, labelKey: "nav.employeeAdvances", icon: <Wallet size={14} />, iconColor: "emerald" },
         { href: `${base}/accounting/journal-entries`, labelKey: "nav.journalEntries", icon: <FileText size={14} />, iconColor: "emerald" },
         { href: `${base}/accounting/end-of-service`, labelKey: "nav.endOfService", icon: <Wallet size={14} />, iconColor: "emerald" },

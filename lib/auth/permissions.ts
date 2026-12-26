@@ -575,7 +575,11 @@ export function getVisibleModules(user: SessionUser, companyType?: string): Modu
   return [...modules].filter((module) => companyTypeAllowsModule(companyType, module));
 }
 
+/** Managers/investors billing was replaced by registered partnerships (Dec 2026): no company type shows it. */
+const RETIRED_MODULES: Module[] = ["INVESTORS", "INVESTOR_CLAIMS", "INVESTOR_STATEMENTS"];
+
 export function companyTypeAllowsModule(companyType: string | undefined, module: Module): boolean {
+  if (RETIRED_MODULES.includes(module)) return false;
   if (module === "GROCERY" || module === "GROCERY_SUBMISSIONS") return ["GROCERY", "CLOTHING_RETAIL", "FABRIC_RETAIL", "TAILORING_FABRIC_RETAIL", "TAILORING", "TOBACCO_SHISHA", "MOBILE_REPAIR_ACCESSORIES", "BARBER_SALON", "GIFTS_RETAIL"].includes(companyType ?? "");
   if (module === "CONTRACTING" || module === "CONTRACTING_SUBMISSIONS") return companyType === "CONTRACTING" || companyType === "TRADING_CONTRACTING";
   if (!companyType) return true;
@@ -602,7 +606,7 @@ export function companyTypeAllowsModule(companyType: string | undefined, module:
   if (shared.includes(module)) return true;
 
   if (companyType === "TRADING_CONTRACTING") {
-    return ["HR", "BRANCHES", "INVESTORS", "BANKS"].includes(module);
+    return ["HR", "BRANCHES", "BANKS"].includes(module);
   }
 
   if (companyType === "CONTRACTING") {
@@ -642,7 +646,7 @@ export function companyTypeAllowsModule(companyType: string | undefined, module:
   }
 
   if (companyType === "GENERAL_TRADING" || companyType === "TRADING") {
-    return ["HR", "BRANCHES", "INVESTORS", "BANKS"].includes(module);
+    return ["HR", "BRANCHES", "BANKS"].includes(module);
   }
 
   return ![

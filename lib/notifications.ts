@@ -107,7 +107,7 @@ export async function regenerateNotifications() {
   const in30Days = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
   const in6Months = new Date(now.getTime() + 180 * 24 * 60 * 60 * 1000);
 
-  const [employees, licenses, workInjuryInsurances, vehicles, investorClaims, investorSalaryCollections] = await Promise.all([
+  const [employees, licenses, workInjuryInsurances, vehicles] = await Promise.all([
     prisma.employee.findMany({
       where: {
         isDeleted: false,
@@ -185,17 +185,6 @@ export async function regenerateNotifications() {
         advertisingCardExpiryDate: true,
         foodLicenseExpiryDate: true,
       },
-    }),
-    prisma.investorClaim.findMany({
-      where: {
-        dueDate: { not: null },
-        status: { in: ["PENDING", "PARTIALLY_COLLECTED", "COLLECTED"] },
-      },
-      include: { investor: { select: { nameAr: true, nameEn: true } } },
-    }),
-    prisma.investorSalaryCollection.findMany({
-      where: { status: { not: "COLLECTED_CONFIRMED" } },
-      include: { investor: { select: { nameAr: true, nameEn: true } } },
     }),
   ]);
 
@@ -376,53 +365,9 @@ export async function regenerateNotifications() {
     return jobs;
   }));
 
-  await Promise.all(investorClaims.map((claim) => upsertNotification({
-    type: "INVESTOR_CLAIM_DUE",
-    uniqueKey: `claim:${claim.id}:due:${claim.dueDate?.toISOString().slice(0, 10) ?? "na"}`,
-    titleAr: "مطالبة مسئول مستحقة",
-    titleEn: "Investor claim due",
-    messageAr: `مطالبة المسئول ${claim.investor.nameAr} مستحقة`,
-    messageEn: `Investor claim for ${claim.investor.nameEn ?? claim.investor.nameAr} is due`,
-    companyId: claim.companyId,
-    branchId: claim.branchId ?? undefined,
-    investorId: claim.investorId,
-    entityType: "INVESTOR_CLAIM",
-    entityId: claim.id,
-    dueDate: claim.dueDate,
-    severity: claim.dueDate && claim.dueDate < now ? "DANGER" : "WARNING",
-    targetRole: "ACCOUNTANT",
-    refModule: "investor_claims",
-    refId: claim.id,
-  })));
-
-  await Promise.all(investorSalaryCollections.map((collection) => {
-    const dueDate = new Date(collection.year, collection.month - 1, 22);
-    if (dueDate > now) return Promise.resolve(null);
-    return upsertNotification({
-      type: "INVESTOR_SALARY_COLLECTION_DUE",
-      uniqueKey: `salary-collection:${collection.id}:${collection.month}-${collection.year}`,
-      titleAr: "تحصيل رواتب المسئولين والمديرين مستحق",
-      titleEn: "Investor salary collection due",
-      messageAr: `تحصيل رواتب المسئول ${collection.investor.nameAr} مستحق`,
-      messageEn: `Salary collection for investor ${collection.investor.nameEn ?? collection.investor.nameAr} is due`,
-      companyId: collection.companyId,
-      branchId: collection.branchId ?? undefined,
-      investorId: collection.investorId,
-      entityType: "INVESTOR_SALARY_COLLECTION",
-      entityId: collection.id,
-      dueDate,
-      severity: "WARNING",
-      targetRole: "ACCOUNTANT",
-      refModule: "investor_salaries",
-      refId: collection.id,
-    });
-  }));
-
   return {
     employees: employees.length,
     licenses: licenses.length,
     vehicles: vehicles.length,
-    investorClaims: investorClaims.length,
-    investorSalaryCollections: investorSalaryCollections.length,
   };
 }
