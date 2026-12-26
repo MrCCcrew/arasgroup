@@ -295,6 +295,8 @@ model Company {
   parentCompany            Company?                      @relation("CompanyHierarchy", fields: [parentCompanyId], references: [id], onDelete: SetNull)
   childCompanies           Company[]                     @relation("CompanyHierarchy")
   branches                 Branch[]
+  employeeTransfersOut     EmployeeTransfer[]            @relation("EmployeeTransferFrom")
+  employeeTransfersIn      EmployeeTransfer[]            @relation("EmployeeTransferTo")
   bankAccounts             BankAccount[]
   fiscalYears              FiscalYear[]
   chartOfAccounts          ChartOfAccount[]
@@ -1305,6 +1307,7 @@ model Employee {
   carWashRevenuesCreated    CarWashRevenue[]            @relation("CarWashRevenueCreatedByEmployee")
   carWashExpensesCreated    CarWashExpense[]            @relation("CarWashExpenseCreatedByEmployee")
   employeeAdvances          EmployeeAdvance[]
+  transfers                 EmployeeTransfer[]
   salaryPayments            SalaryPayment[]
   salaryItems               SalaryItem[]
   tickets                   EmployeeTicket[]
@@ -4329,6 +4332,29 @@ model DriverLocationPoint {
   @@index([sessionId, recordedAt])
   @@index([clientGeneratedId])
   @@map("driver_location_points")
+}
+
+/// An employee's move between companies, and who bears the end-of-service indemnity after it.
+model EmployeeTransfer {
+  id             String   @id @default(cuid())
+  employeeId     String
+  fromCompanyId  String
+  toCompanyId    String
+  date           DateTime @db.Date
+  /// SPLIT = one continuous service shared by days; NEW = service restarts in the new company.
+  serviceMode    String
+  /// Base salary on the move: an ended service (NEW) is paid on it.
+  baseSalary     Decimal? @db.Decimal(18, 3)
+  reason         String?  @db.Text
+  createdById    String?
+  createdAt      DateTime @default(now())
+  employee       Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  fromCompany    Company  @relation("EmployeeTransferFrom", fields: [fromCompanyId], references: [id], onDelete: Restrict)
+  toCompany      Company  @relation("EmployeeTransferTo", fields: [toCompanyId], references: [id], onDelete: Restrict)
+  @@index([employeeId])
+  @@index([fromCompanyId])
+  @@index([toCompanyId])
+  @@map("employee_transfers")
 }
 
 model EmployeeAdvance {

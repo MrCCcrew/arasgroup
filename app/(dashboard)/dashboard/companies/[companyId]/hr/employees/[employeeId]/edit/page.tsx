@@ -479,6 +479,13 @@ export default function EditEmployeePage() {
                   placeholder={locale === "en" ? "Select license" : "اختر الترخيص"}
                   options={selectableLicenseOptions}
                 />
+                {groupLicenses.some((license) => license.id === form.licenseId) && (
+                  <p className="mt-1 text-xs text-amber-700">
+                    {locale === "en"
+                      ? "This license belongs to another company. The salary stays with the current company; to move the employee, use \"Transfer to another company\" on the employee's page."
+                      : "الترخيص ده تبع شركة تانية. الراتب هيفضل على الشركة الحالية؛ لو عايز تنقل الموظف نفسه استخدم «نقل لشركة أخرى» من ملف الموظف."}
+                  </p>
+                )}
               </div>
 
               {showAdditionalLicenses && (

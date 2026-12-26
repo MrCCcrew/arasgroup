@@ -15,6 +15,7 @@ import {
   X,
 } from "lucide-react";
 import { Header } from "@/components/layout/header";
+import { EmployeeTransfer } from "@/components/hr/employee-transfer";
 import { useLocale } from "@/components/providers/locale-provider";
 import { DragFileHandle, fileDragProps } from "@/components/files/drag-file";
 import { formatDate, formatKWD } from "@/lib/utils";
@@ -261,11 +262,13 @@ export default function EmployeeDetailPage() {
     <div>
       <Header title={employeeName} subtitle={EMPLOYEE_TYPE_LABELS[locale][employee.type as keyof typeof EMPLOYEE_TYPE_LABELS.ar] ?? employee.type} companyId={companyId} />
       <div className="page-container max-w-4xl space-y-6">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <Link href={`/dashboard/companies/${companyId}/hr/employees`} className="flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
             <ArrowRight size={14} />
             {locale === "en" ? "Back to employees" : "العودة للموظفين"}
           </Link>
+          <div className="flex flex-wrap items-center justify-end gap-2">
+          <EmployeeTransfer employeeId={employeeId} employeeName={employeeName} locale={locale} />
           <Link
             href={`/dashboard/companies/${companyId}/hr/employees/${employeeId}/edit`}
             className="flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
@@ -273,6 +276,7 @@ export default function EmployeeDetailPage() {
             <Pencil size={14} />
             {locale === "en" ? "Edit" : "تعديل"}
           </Link>
+          </div>
         </div>
 
         <div className="section-card">

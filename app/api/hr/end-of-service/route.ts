@@ -1,53 +1,19 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
-import { requireRequestSession } from "@/lib/auth/access";
+import { assertCompanyAccess, requireRequestSession } from "@/lib/auth/access";
+import { companyIndemnity, IndemnityError } from "@/lib/hr/end-of-service";
 import { z } from "zod";
 import { createJournalEntry } from "@/lib/accounting/journal-engine";
 import type { JournalEntryType } from "@prisma/client";
 
-// Kuwait Labor Law No. 6/2010 - Article 51
-function calcIndemnity(joinDate: Date, lastDay: Date, monthlySalary: number, terminationType: string) {
-  const msPerDay = 86400000;
-  const totalDays = Math.floor((lastDay.getTime() - joinDate.getTime()) / msPerDay);
-  const serviceYears = totalDays / 365;
-
-  // Daily wage = monthly salary / 26
-  const dailyWage = monthlySalary / 26;
-
-  // Gross indemnity: first 5 years = 15 days/year, above 5 = 30 days/year
-  let grossDays = 0;
-  if (serviceYears <= 5) {
-    grossDays = serviceYears * 15;
-  } else {
-    grossDays = 5 * 15 + (serviceYears - 5) * 30;
-  }
-
-  // Resignation deduction based on tenure
-  let deductionPct = 100;
-  if (terminationType === "RESIGNATION") {
-    if (serviceYears < 3) deductionPct = 0;
-    else if (serviceYears < 5) deductionPct = 50;
-    else if (serviceYears < 10) deductionPct = 75;
-    else deductionPct = 100;
-  }
-
-  const grossIndemnity = grossDays * dailyWage;
-  const netIndemnity = (grossIndemnity * deductionPct) / 100;
-
-  return {
-    serviceDays: totalDays,
-    serviceYears: Math.round(serviceYears * 100) / 100,
-    dailyWage: Math.round(dailyWage * 1000) / 1000,
-    grossIndemnity: Math.round(grossIndemnity * 1000) / 1000,
-    deductionPct,
-    netIndemnity: Math.round(netIndemnity * 1000) / 1000,
-  };
-}
-
 export async function GET(request: NextRequest) {
+  const session = await requireRequestSession(request);
+  if (session instanceof NextResponse) return session;
   const { searchParams } = new URL(request.url);
   const companyId = searchParams.get("companyId");
   if (!companyId) return NextResponse.json({ success: false, error: "companyId مطلوب" }, { status: 400 });
+  const companyAccessError = assertCompanyAccess(session, companyId);
+  if (companyAccessError) return companyAccessError;
 
   const records = await prisma.endOfServiceCalc.findMany({
     where: { companyId },
@@ -78,32 +44,24 @@ export async function POST(request: NextRequest) {
     if (!parsed.success) return NextResponse.json({ success: false, error: parsed.error.errors[0].message }, { status: 400 });
 
     const data = parsed.data;
+    const companyAccessError = assertCompanyAccess(session, data.companyId);
+    if (companyAccessError) return companyAccessError;
 
     const employee = await prisma.employee.findFirst({
       where: { id: data.employeeId, isDeleted: false },
+      include: { transfers: { orderBy: [{ date: "asc" }, { createdAt: "asc" }] } },
     });
     if (!employee) return NextResponse.json({ success: false, error: "الموظف غير موجود" }, { status: 404 });
-    if (!employee.baseSalary) return NextResponse.json({ success: false, error: "الموظف لا يملك راتب أساسي مسجل" }, { status: 400 });
-    if (!employee.joinDate) return NextResponse.json({ success: false, error: "تاريخ الالتحاق غير مسجل للموظف" }, { status: 400 });
 
-    const calc = calcIndemnity(
-      employee.joinDate,
-      data.lastWorkingDay,
-      Number(employee.baseSalary),
-      data.terminationType
-    );
-
-    if (calc.serviceDays < 365) {
-      return NextResponse.json({ success: false, error: "مدة الخدمة أقل من سنة — لا يستحق مكافأة" }, { status: 400 });
-    }
+    const calc = companyIndemnity(employee, data.companyId, data.lastWorkingDay, data.terminationType);
 
     const record = await prisma.endOfServiceCalc.create({
       data: {
         companyId: data.companyId,
         employeeId: data.employeeId,
         terminationType: data.terminationType,
-        joinDate: employee.joinDate,
-        lastWorkingDay: data.lastWorkingDay,
+        joinDate: calc.from,
+        lastWorkingDay: calc.to,
         serviceYears: calc.serviceYears,
         serviceDays: calc.serviceDays,
         dailyWage: calc.dailyWage,
@@ -111,7 +69,7 @@ export async function POST(request: NextRequest) {
         deductionPct: calc.deductionPct,
         netIndemnity: calc.netIndemnity,
         status: data.action === "CALCULATE" ? "CALCULATED" : data.action === "ACCRUE" ? "ACCRUED" : "PAID",
-        notes: data.notes,
+        notes: [data.notes, calc.note].filter(Boolean).join(" — ") || undefined,
         paidDate: data.action === "PAY" ? new Date() : undefined,
         createdById: userId,
       },
@@ -144,7 +102,7 @@ export async function POST(request: NextRequest) {
         const je = await createJournalEntry({
           companyId: data.companyId,
           createdById: userId,
-          date: data.lastWorkingDay,
+          date: calc.to,
           descriptionAr: `مكافأة نهاية خدمة — ${employee.nameAr}`,
           type: "EXPENSE" as JournalEntryType,
           refModule: "END_OF_SERVICE",
@@ -180,6 +138,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ success: true, data: record }, { status: 201 });
   } catch (error) {
+    if (error instanceof IndemnityError) return NextResponse.json({ success: false, error: error.message }, { status: 400 });
     const msg = error instanceof Error ? error.message : "فشل في الحفظ";
     return NextResponse.json({ success: false, error: msg }, { status: 500 });
   }

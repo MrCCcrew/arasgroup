@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { ArrowRight, Calculator, Save } from "lucide-react";
 import { Header } from "@/components/layout/header";
@@ -15,6 +15,7 @@ interface Employee {
   employeeNumber?: string;
   joinDate?: string;
   baseSalary?: number;
+  movedTo?: string;
 }
 
 interface BankAccount {
@@ -52,44 +53,10 @@ const ACTIONS = {
   ],
 } as const;
 
-function calculatePreview(
-  joinDate: string,
-  lastWorkingDay: string,
-  salary: number,
-  terminationType: string,
-  locale: "ar" | "en",
-) {
-  if (!joinDate || !lastWorkingDay || !salary) return null;
-
-  const totalDays = Math.floor((new Date(lastWorkingDay).getTime() - new Date(joinDate).getTime()) / 86400000);
-  if (totalDays < 365) {
-    return {
-      error: locale === "en" ? "Service period is less than one year" : "مدة الخدمة أقل من سنة",
-    };
-  }
-
-  const serviceYears = totalDays / 365;
-  const dailyWage = salary / 30; // Kuwaiti labor law: monthly salary / 30
-  const grossDays = serviceYears <= 5 ? serviceYears * 15 : 5 * 15 + (serviceYears - 5) * 30;
-
-  let deductionPct = 100;
-  if (terminationType === "RESIGNATION") {
-    if (serviceYears < 3) deductionPct = 0;
-    else if (serviceYears < 5) deductionPct = 50;
-    else if (serviceYears < 10) deductionPct = 75;
-  }
-
-  const gross = grossDays * dailyWage;
-  const net = (gross * deductionPct) / 100;
-
-  return {
-    years: serviceYears,
-    dailyWage,
-    grossDays,
-    gross,
-    deductionPct,
-    net,
-  };
+/** The figures come from the server, which also saves them, so what is shown is what is recorded. */
+interface Indemnity {
+  serviceDays: number; serviceYears: number; dailyWage: number; deductionPct: number; grossIndemnity: number; netIndemnity: number;
+  from: string; to: string; isShared: boolean; endedOnTransfer: boolean; total: { serviceDays: number; netIndemnity: number };
 }
 
 export default function NewEndOfServicePage() {
@@ -116,26 +83,29 @@ export default function NewEndOfServicePage() {
     Promise.all([
       fetch(`/api/hr/employees?companyId=${companyId}`).then((response) => response.json()),
       fetch(`/api/accounting/bank-accounts?companyId=${companyId}`).then((response) => response.json()),
-    ]).then(([employeePayload, bankPayload]) => {
-      if (employeePayload.success) setEmployees(employeePayload.data);
+      // Employees who moved to another company: this one still owes them its part.
+      fetch(`/api/hr/end-of-service/preview?companyId=${companyId}`).then((response) => response.json()),
+    ]).then(([employeePayload, bankPayload, movedPayload]) => {
+      const current = (employeePayload.success ? employeePayload.data : []) as Employee[];
+      const moved = (movedPayload.success ? movedPayload.data : []) as Employee[];
+      // One whose residency is still on this company is in both lists; keep the entry that says they moved.
+      setEmployees([...current.filter((item) => !moved.some((other) => other.id === item.id)), ...moved]);
       if (bankPayload.success) setBankAccounts(bankPayload.data);
     });
   }, [companyId]);
 
   const employee = employees.find((item) => item.id === form.employeeId);
-  const preview = useMemo(
-    () =>
-      employee?.joinDate
-        ? calculatePreview(
-            employee.joinDate.split("T")[0],
-            form.lastWorkingDay,
-            Number(employee.baseSalary ?? 0),
-            form.terminationType,
-            locale,
-          )
-        : null,
-    [employee?.baseSalary, employee?.joinDate, form.lastWorkingDay, form.terminationType, locale],
-  );
+  const [preview, setPreview] = useState<Indemnity | { error: string } | null>(null);
+  useEffect(() => {
+    setPreview(null);
+    if (!form.employeeId || !form.lastWorkingDay) return;
+    let current = true;
+    const query = new URLSearchParams({ companyId, employeeId: form.employeeId, lastWorkingDay: form.lastWorkingDay, terminationType: form.terminationType });
+    fetch(`/api/hr/end-of-service/preview?${query}`, { cache: "no-store" }).then((response) => response.json()).then((payload) => {
+      if (current) setPreview(payload.success ? payload.data : { error: payload.error });
+    }).catch(() => { if (current) setPreview({ error: locale === "en" ? "Calculation failed" : "تعذر الحساب" }); });
+    return () => { current = false; };
+  }, [companyId, form.employeeId, form.lastWorkingDay, form.terminationType, locale]);
 
   function setField(field: keyof typeof form, value: string) {
     setForm((previous) => ({ ...previous, [field]: value }));
@@ -208,7 +178,8 @@ export default function NewEndOfServicePage() {
                   {employees.map((item) => (
                     <option key={item.id} value={item.id}>
                       {(locale === "en" ? item.nameEn ?? item.nameAr : item.nameAr) +
-                        (item.employeeNumber ? ` (${item.employeeNumber})` : "")}
+                        (item.employeeNumber ? ` (${item.employeeNumber})` : "") +
+                        (item.movedTo ? (locale === "en" ? ` — moved to ${item.movedTo}` : ` — اتنقل إلى ${item.movedTo}`) : "")}
                     </option>
                   ))}
                 </select>
@@ -290,19 +261,19 @@ export default function NewEndOfServicePage() {
               <div className="grid grid-cols-2 gap-3 text-sm md:grid-cols-4">
                 <PreviewBox
                   label={locale === "en" ? "Service years" : "سنوات الخدمة"}
-                  value={preview.years.toFixed(2)}
+                  value={preview.serviceYears.toFixed(2)}
                 />
                 <PreviewBox
                   label={locale === "en" ? "Daily wage" : "الأجر اليومي"}
                   value={formatKWD(preview.dailyWage, numberLocale)}
                 />
                 <PreviewBox
-                  label={locale === "en" ? "Gross days" : "أيام المكافأة"}
-                  value={preview.grossDays.toFixed(1)}
+                  label={locale === "en" ? "Service days" : "أيام الخدمة"}
+                  value={String(preview.serviceDays)}
                 />
                 <PreviewBox
                   label={locale === "en" ? "Gross indemnity" : "المكافأة الإجمالية"}
-                  value={formatKWD(preview.gross, numberLocale)}
+                  value={formatKWD(preview.grossIndemnity, numberLocale)}
                 />
               </div>
               {form.terminationType === "RESIGNATION" && preview.deductionPct < 100 && (
@@ -311,12 +282,26 @@ export default function NewEndOfServicePage() {
                   <strong>{preview.deductionPct}%</strong>
                 </div>
               )}
+              {preview.isShared && (
+                <div className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-sm text-blue-900">
+                  {locale === "en"
+                    ? `This company's share: ${preview.serviceDays} of ${preview.total.serviceDays} days. Full indemnity: ${formatKWD(preview.total.netIndemnity, numberLocale)}. Record the rest in the other company.`
+                    : `ده نصيب الشركة دي بس: ${preview.serviceDays} يوم من ${preview.total.serviceDays}. المكافأة الكاملة ${formatKWD(preview.total.netIndemnity, numberLocale)}، والباقي يتسجل في الشركة التانية.`}
+                </div>
+              )}
+              {preview.endedOnTransfer && (
+                <div className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-sm text-blue-900">
+                  {locale === "en"
+                    ? `Service here ended with the transfer on ${preview.to.slice(0, 10)}, so it is calculated up to that date.`
+                    : `خدمته في الشركة دي انتهت بالنقل يوم ${preview.to.slice(0, 10)}، والحساب لحد التاريخ ده.`}
+                </div>
+              )}
               <div className="flex items-center gap-3 pt-1">
                 <span className="text-sm text-muted-foreground">
                   {locale === "en" ? "Net indemnity:" : "صافي المكافأة المستحقة:"}
                 </span>
                 <span className="number text-2xl font-bold text-green-600">
-                  {formatKWD(preview.net, numberLocale)}
+                  {formatKWD(preview.netIndemnity, numberLocale)}
                 </span>
               </div>
             </div>

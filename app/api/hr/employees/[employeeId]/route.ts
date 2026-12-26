@@ -258,8 +258,9 @@ export async function PATCH(request: NextRequest, { params }: Ctx) {
     }
 
     if (licenseId) {
+      // As when adding an employee: working in one company under another one's license is allowed.
       const license = await prisma.license.findFirst({
-        where: { id: licenseId, companyId: existingEmployee.companyId },
+        where: allowsCrossCompanyLicenses(company.type) ? { id: licenseId } : { id: licenseId, companyId: existingEmployee.companyId },
         select: { id: true },
       });
       if (!license) {
