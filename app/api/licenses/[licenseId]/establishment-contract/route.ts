@@ -28,7 +28,7 @@ export async function POST(request: NextRequest, { params }: Props) {
     const body = await request.json() as Record<string, unknown>;
 
     // ── Validate partners sharePercent before touching DB ──────────────────────
-    const partners = body.partners as { nameAr: string; nameEn?: string; civilId?: string; sharePercent: number; nationality?: string; isDirector?: boolean }[] | undefined;
+    const partners = body.partners as { nameAr: string; nameEn?: string; civilId?: string; sharePercent: number; nationality?: string; partnerCompanyId?: string; isDirector?: boolean }[] | undefined;
     if (Array.isArray(partners)) {
       for (const p of partners) {
         const sp = Number(p.sharePercent ?? 0);
@@ -40,6 +40,11 @@ export async function POST(request: NextRequest, { params }: Props) {
         }
       }
     }
+
+    const partnerCompanyIds = [...new Set((partners ?? []).map((p) => p.partnerCompanyId).filter((id): id is string => !!id && id !== "EXTERNAL"))];
+    if (partnerCompanyIds.includes(lic.companyId)) return NextResponse.json({ success: false, error: "الشركة ماينفعش تبقى شريك في نفسها" }, { status: 400 });
+    const partnerCompanies = new Map((await prisma.company.findMany({ where: { id: { in: partnerCompanyIds } }, select: { id: true, nameAr: true } })).map((c) => [c.id, c.nameAr]));
+    if (partnerCompanies.size !== partnerCompanyIds.length) return NextResponse.json({ success: false, error: "الشركة الشريكة مش موجودة في النظام" }, { status: 400 });
 
     // ── Wrap everything in a transaction so partners failure rolls back ─────────
     const { id: contractId, version: newVer } = await prisma.$transaction(async (tx) => {
@@ -65,7 +70,8 @@ export async function POST(request: NextRequest, { params }: Props) {
         await tx.contractPartner.createMany({
           data: partners.map((p, i) => ({
             contractId:   contract.id,
-            nameAr:       p.nameAr,
+            nameAr:       partnerCompanies.get(p.partnerCompanyId ?? "") ?? p.nameAr,
+            partnerCompanyId: p.partnerCompanyId || null,
             nameEn:       p.nameEn  ?? null,
             civilId:      p.civilId ?? null,
             sharePercent: Number(p.sharePercent ?? 0),

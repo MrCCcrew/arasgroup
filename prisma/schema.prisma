@@ -3276,6 +3276,8 @@ model ContractPartner {
   civilId      String?
   sharePercent Decimal @default(0) @db.Decimal(5, 2)
   nationality  String? @db.VarChar(8) // KW | GCC | OTHER
+  // A partner that is itself a company: its id in the system, or EXTERNAL for one outside the group.
+  partnerCompanyId String?
   isDirector   Boolean @default(false)
   sortOrder    Int     @default(0)
 

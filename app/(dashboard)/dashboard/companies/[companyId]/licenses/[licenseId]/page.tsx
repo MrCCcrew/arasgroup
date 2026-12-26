@@ -46,7 +46,7 @@ interface Sections {
   establishmentContracts: {
     id: string; version: number; isActive: boolean; contractDate: string | null;
     notes: string | null; fileUrl: string | null;
-    partners: { id: string; nameAr: string; nameEn: string | null; civilId: string | null; sharePercent: string; nationality?: string | null; isDirector: boolean }[];
+    partners: { id: string; nameAr: string; nameEn: string | null; civilId: string | null; sharePercent: string; nationality?: string | null; partnerCompanyId?: string | null; isDirector: boolean }[];
   }[];
   leaseContracts: {
     id: string; version: number; isActive: boolean; holderType: string;
@@ -424,6 +424,10 @@ export default function LicenseDetailPage() {
 
   useEffect(() => { load(); }, [load]);
 
+  // Companies of the group that may be recorded as a partner in this one.
+  const [groupCompanies, setGroupCompanies] = useState<{ id: string; nameAr: string }[]>([]);
+  useEffect(() => { fetch("/api/companies").then((r) => r.json()).then((b) => { if (b.success) setGroupCompanies((b.data as { id: string; nameAr: string }[]).filter((c) => c.id !== companyId).map(({ id, nameAr }) => ({ id, nameAr }))); }).catch(() => undefined); }, [companyId]);
+
   function openModal(type: ModalType, initialForm: Record<string, unknown> = {}, targetId: string | null = null) {
     const category = type ? attachmentCategoryByModal[type] : undefined;
     const uploadedFile = category ? attachments.find((attachment) => attachment.documentCategory === category)?.filePath : undefined;
@@ -438,10 +442,10 @@ export default function LicenseDetailPage() {
       setForm((p) => ({ ...p, [key]: e.target.value }));
   }
 
-  function updatePartner(index: number, field: "nameAr" | "civilId" | "sharePercent" | "nationality" | "isDirector", value: string | boolean) {
+  function updatePartner(index: number, field: "nameAr" | "civilId" | "sharePercent" | "nationality" | "partnerCompanyId" | "isDirector", value: string | boolean) {
     setForm((current) => {
       const partners = [...((current.partners as Record<string, unknown>[] | undefined) ?? [])];
-      partners[index] = { ...partners[index], [field]: value };
+      partners[index] = { ...partners[index], [field]: value, ...(field === "partnerCompanyId" && value !== "EXTERNAL" ? { nameAr: groupCompanies.find((c) => c.id === value)?.nameAr ?? "", civilId: "", nationality: "", ...(value ? { isDirector: false } : {}) } : {}) };
       return { ...current, partners };
     });
   }
@@ -775,7 +779,7 @@ export default function LicenseDetailPage() {
               contractDate: activeEstContract?.contractDate?.slice(0, 10) ?? "",
               notes: activeEstContract?.notes ?? "",
               fileUrl: activeEstContract?.fileUrl ?? establishmentAttachment?.filePath ?? "",
-              partners: activeEstContract?.partners.map((p) => ({ nameAr: p.nameAr, nameEn: p.nameEn ?? "", civilId: p.civilId ?? "", sharePercent: p.sharePercent, nationality: p.nationality ?? "", isDirector: p.isDirector })) ?? [],
+              partners: activeEstContract?.partners.map((p) => ({ nameAr: p.nameAr, nameEn: p.nameEn ?? "", civilId: p.civilId ?? "", sharePercent: p.sharePercent, nationality: p.nationality ?? "", partnerCompanyId: p.partnerCompanyId ?? "", isDirector: p.isDirector })) ?? [],
             })} editLabel={activeEstContract ? "إضافة تعديل جديد" : "إدخال العقد"}
           >
             {activeEstContract && (
@@ -1298,17 +1302,18 @@ export default function LicenseDetailPage() {
             <div>
               <div className="flex items-center justify-between mb-2">
                 <label className="form-label mb-0">الشركاء</label>
-                <button type="button" onClick={() => setForm((p) => ({ ...p, partners: [...(p.partners as object[] ?? []), { nameAr: "", nameEn: "", civilId: "", sharePercent: "0", nationality: "", isDirector: false }] }))}
+                <button type="button" onClick={() => setForm((p) => ({ ...p, partners: [...(p.partners as object[] ?? []), { nameAr: "", nameEn: "", civilId: "", sharePercent: "0", nationality: "", partnerCompanyId: "", isDirector: false }] }))}
                   className="text-xs text-primary hover:underline flex items-center gap-1"><Plus size={12} /> إضافة شريك</button>
               </div>
-              {(form.partners as { nameAr: string; nameEn: string; civilId: string; sharePercent: string; nationality: string; isDirector: boolean }[] ?? []).map((p, i) => (
-                <div key={i} className="grid grid-cols-2 gap-2 mb-2 items-center sm:grid-cols-6">
-                  <input className="input-field col-span-2" placeholder="الاسم" value={p.nameAr} onChange={(e) => updatePartner(i, "nameAr", e.target.value)} />
-                  <input className="input-field" placeholder="الرقم المدني" value={p.civilId} onChange={(e) => updatePartner(i, "civilId", e.target.value)} />
+              {(form.partners as { nameAr: string; nameEn: string; civilId: string; sharePercent: string; nationality: string; partnerCompanyId: string; isDirector: boolean }[] ?? []).map((p, i) => (
+                <div key={i} className="grid grid-cols-2 gap-2 mb-2 items-center rounded-lg border p-2 sm:grid-cols-3">
+                  <select className="input-field" aria-label="نوع الشريك" value={p.partnerCompanyId} onChange={(e) => updatePartner(i, "partnerCompanyId", e.target.value)}><option value="">شخص</option><option value="EXTERNAL">شركة خارج المجموعة</option>{groupCompanies.map((c) => <option key={c.id} value={c.id}>{c.nameAr}</option>)}</select>
+                  <input className="input-field" placeholder="الاسم" disabled={!!p.partnerCompanyId && p.partnerCompanyId !== "EXTERNAL"} value={p.nameAr} onChange={(e) => updatePartner(i, "nameAr", e.target.value)} />
+                  <input className="input-field" placeholder={p.partnerCompanyId ? "رقم السجل التجاري" : "الرقم المدني"} disabled={!!p.partnerCompanyId && p.partnerCompanyId !== "EXTERNAL"} value={p.civilId} onChange={(e) => updatePartner(i, "civilId", e.target.value)} />
                   <input type="number" min="0" max="100" step="0.01" className="input-field" placeholder="0-100%" value={p.sharePercent} onChange={(e) => updatePartner(i, "sharePercent", e.target.value)} />
-                  <select className="input-field" aria-label="الجنسية" value={p.nationality} onChange={(e) => updatePartner(i, "nationality", e.target.value)}><option value="">الجنسية</option><option value="KW">كويتي</option><option value="GCC">خليجي</option><option value="OTHER">غير كويتي</option></select>
+                  <select className="input-field" aria-label="الجنسية" disabled={!!p.partnerCompanyId && p.partnerCompanyId !== "EXTERNAL"} value={p.nationality} onChange={(e) => updatePartner(i, "nationality", e.target.value)}><option value="">الجنسية</option><option value="KW">كويتي</option><option value="GCC">خليجي</option><option value="OTHER">غير كويتي</option></select>
                   <div className="flex items-center gap-1">
-                    <input type="checkbox" checked={p.isDirector} onChange={(e) => updatePartner(i, "isDirector", e.target.checked)} />
+                    <input type="checkbox" checked={p.isDirector} disabled={!!p.partnerCompanyId} onChange={(e) => updatePartner(i, "isDirector", e.target.checked)} />
                     <span className="text-xs">مدير</span>
                     <button type="button" onClick={() => setForm((prev) => { const arr = (prev.partners as object[]).filter((_, j) => j !== i); return { ...prev, partners: arr }; })} className="text-red-400 hover:text-red-600 mr-1"><X size={12} /></button>
                   </div>
