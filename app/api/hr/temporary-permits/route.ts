@@ -26,8 +26,9 @@ export async function GET(request: NextRequest) {
   const [company, permits] = await Promise.all([
     prisma.company.findUnique({ where: { id: companyId }, select: { type: true } }),
     prisma.temporaryWorkPermit.findMany({
-      where: { companyId, employee: { isDeleted: false, ...(branchIds.length ? { OR: [{ branchId: { in: branchIds } }, { branchId: null }, { companyId: { not: companyId } }] } : {}) } },
-      include: { employee: { select: { nameAr: true, civilId: true, phone: true, baseSalary: true, isActive: true, companyId: true, company: { select: { nameAr: true } } } }, sponsorLicense: { select: { commercialNameAr: true, licenseNumber: true } }, workLicense: { select: { commercialNameAr: true, licenseNumber: true } } }, orderBy: [{ startDate: "desc" }, { createdAt: "desc" }],
+      // Working here, or this company's own people out on a permit elsewhere in the group.
+      where: { OR: [{ companyId }, { sponsorLicense: { companyId } }, { sponsorLicenseId: { not: null }, employee: { companyId } }], employee: { isDeleted: false, ...(branchIds.length ? { OR: [{ branchId: { in: branchIds } }, { branchId: null }, { companyId: { not: companyId } }] } : {}) } },
+      include: { company: { select: { nameAr: true } }, employee: { select: { nameAr: true, civilId: true, phone: true, baseSalary: true, isActive: true, companyId: true, company: { select: { nameAr: true } } } }, sponsorLicense: { select: { commercialNameAr: true, licenseNumber: true } }, workLicense: { select: { commercialNameAr: true, licenseNumber: true } } }, orderBy: [{ startDate: "desc" }, { createdAt: "desc" }],
     }),
   ]);
   // The newest permit speaks for the worker; the older ones are listed under it.
@@ -42,7 +43,7 @@ export async function GET(request: NextRequest) {
   const day = (date: Date | null) => date && date.toISOString().slice(0, 10);
   const data = [...workers.values()].map(([permit, ...earlier]) => ({
     id: permit.id, employeeId: permit.employeeId, nameAr: permit.employee.nameAr, civilId: permit.employee.civilId, phone: permit.employee.phone, salary: Number(permit.employee.baseSalary ?? 0),
-    payroll: permit.employee.companyId === companyId ? null : { companyId: permit.employee.companyId, nameAr: permit.employee.company.nameAr }, sponsorLicense: permit.sponsorLicense, workLicense: permit.workLicense,
+    payroll: permit.employee.companyId === companyId ? null : { companyId: permit.employee.companyId, nameAr: permit.employee.company.nameAr }, worksIn: permit.companyId === companyId ? null : permit.company.nameAr, residencyCanMove: permit.employee.companyId === permit.companyId, sponsorLicense: permit.sponsorLicense, workLicense: permit.workLicense,
     sponsorFileNumber: permit.sponsorFileNumber, durationMonths: permit.durationMonths, startDate: day(permit.startDate), endDate: day(permit.endDate), endedAt: day(permit.endedAt), notes: permit.notes, isActive: permit.employee.isActive,
     status: statusOf(permit, earlier[0]), daysLeft: permitDaysLeft(permit.endDate),
     earlier: earlier.map((old) => ({ id: old.id, durationMonths: old.durationMonths, startDate: day(old.startDate), endDate: day(old.endDate), sponsorFileNumber: old.sponsorFileNumber })),

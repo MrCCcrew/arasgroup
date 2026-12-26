@@ -1,10 +1,10 @@
 import Link from "next/link";
-import { AlertTriangle, Building2, CalendarDays, Search, Sparkles, Users, Zap } from "lucide-react";
+import { AlertTriangle, Building2, CalendarDays, Search, Sparkles, Users } from "lucide-react";
 import { Header } from "@/components/layout/header";
 import type { AlertItem, ExpiryAlertTotals } from "../ExpiryAlertsPanel";
 import { ModernExpiryAlerts } from "./ModernExpiryAlerts";
 import { ModernCompanies, type ModernCompanyRow } from "./ModernCompanies";
-import { CompanyTree, type TreeCompany } from "@/components/dashboard/company-tree";
+import { CompanyLauncher, type TreeCompany } from "@/components/dashboard/company-launcher";
 
 interface Props {
   userName: string;
@@ -52,6 +52,8 @@ export function ModernGroupDashboard({ userName, companies, tree, totalEmployees
     <div>
       <Header title={`${greeting(kuwaitHour)}، ${userName}`} subtitle={dateLabel} />
       <div className="page-container">
+        {tree ? <CompanyLauncher companies={tree} /> : null}
+
         <form action="/dashboard/search" className="flex flex-wrap gap-2" role="search">
           <label className="flex h-12 min-w-0 flex-1 items-center gap-2.5 rounded-2xl border border-[#E4E8F0] bg-white px-4">
             <Search size={18} className="text-[#5B6577]" />
@@ -132,16 +134,6 @@ export function ModernGroupDashboard({ userName, companies, tree, totalEmployees
             )}
           </div>
           <aside className="flex min-w-0 flex-[1_1_300px] flex-col gap-4">
-            <section aria-label="الوصول السريع" className="flex flex-col overflow-hidden rounded-[24px] border-2 border-[#C7D2FE] bg-[#F5F7FF] shadow-[0_8px_24px_rgba(59,91,219,0.12)]">
-              <div className="flex items-center gap-3 bg-gradient-to-l from-[#3B5BDB] to-[#5B7BF0] px-5 py-4 text-white">
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[12px] bg-white/20"><Zap size={18} /></span>
-                <div className="min-w-0">
-                  <h2 className="text-lg font-extrabold leading-tight">الوصول السريع</h2>
-                  <p className="text-xs text-white/85">ادخل على أي شركة بضغطة · {companies.length} شركة</p>
-                </div>
-              </div>
-              <div className="p-3">{tree ? <CompanyTree companies={tree} maxHeight="26rem" /> : null}</div>
-            </section>
             <section aria-label="الموظفون حسب الشركة" className="flex flex-col gap-3 rounded-[24px] border border-[#E4E8F0] bg-card p-5">
               <h2 className="text-lg font-extrabold">الموظفون حسب الشركة</h2>
               {[...top.map((c) => ({ name: c.nameAr, n: c.total })), ...(restTotal > 0 ? [{ name: `بقية الشركات (${Math.max(0, companies.length - top.length)})`, n: restTotal }] : [])].map((row) => (

@@ -53,17 +53,24 @@ export async function addTemporaryWorker(companyId: string, userId: string, work
 /** What a group employee's record must have before a permit can be issued from it. */
 const groupEmployeeSelect = { id: true, companyId: true, nameAr: true, civilId: true, isActive: true, isDeleted: true, licenseId: true, residencyLicenseId: true, workPermitLicenseId: true, baseSalary: true, company: { select: { nameAr: true } }, residencyLicense: { select: { id: true, companyId: true, commercialNameAr: true, licenseNumber: true, fileNumber: true } }, temporaryPermits: { where: { endedAt: null }, select: { id: true } } } as const;
 
-/** Active people of the given companies whose residency license is known, those working away from it first. */
-export async function groupPermitCandidates(companyId: string, companyIds: string[], branchIds: string[] = []) {
+/** Who may be given a permit from this company's page, and every license in the group they may work for. */
+export async function groupPermitCandidates(companyId: string, staffCompanyIds: string[], workCompanyIds: string[], branchIds: string[] = []) {
   const [employees, licenses] = await Promise.all([
-    prisma.employee.findMany({ where: { companyId: { in: companyIds }, isActive: true, isDeleted: false, residencyLicenseId: { not: null }, temporaryPermits: { none: { endedAt: null } }, ...(branchIds.length ? { OR: [{ companyId: { not: companyId } }, { branchId: { in: branchIds } }, { branchId: null }] } : {}) }, select: groupEmployeeSelect, orderBy: { nameAr: "asc" } }),
-    prisma.license.findMany({ where: { companyId, status: "ACTIVE" }, select: { id: true, commercialNameAr: true, licenseNumber: true, isMainLicense: true }, orderBy: [{ isMainLicense: "desc" }, { commercialNameAr: "asc" }] }),
+    prisma.employee.findMany({ where: { companyId: { in: staffCompanyIds }, isActive: true, isDeleted: false, residencyLicenseId: { not: null }, temporaryPermits: { none: { endedAt: null } }, ...(branchIds.length ? { OR: [{ companyId: { not: companyId } }, { branchId: { in: branchIds } }, { branchId: null }] } : {}) }, select: groupEmployeeSelect, orderBy: { nameAr: "asc" } }),
+    prisma.license.findMany({ where: { companyId: { in: workCompanyIds }, status: "ACTIVE", company: { isActive: true } }, select: { id: true, companyId: true, commercialNameAr: true, licenseNumber: true, isMainLicense: true, company: { select: { nameAr: true } } }, orderBy: [{ isMainLicense: "desc" }, { commercialNameAr: "asc" }] }),
   ]);
-  const people = employees.filter((e) => licenses.some((l) => l.id !== e.residencyLicenseId)).map((e) => ({
-    id: e.id, nameAr: e.nameAr, civilId: e.civilId, companyNameAr: e.company.nameAr, here: e.companyId === companyId, workLicenseId: licenses.some((l) => l.id === e.licenseId && l.id !== e.residencyLicenseId) ? e.licenseId : null,
+  const people = employees.map((e) => ({
+    id: e.id, nameAr: e.nameAr, civilId: e.civilId, companyId: e.companyId, companyNameAr: e.company.nameAr, here: e.companyId === companyId || e.residencyLicense!.companyId === companyId,
+    workLicenseId: licenses.some((l) => l.id === e.licenseId && l.id !== e.residencyLicenseId) ? e.licenseId : null,
     residency: { id: e.residencyLicense!.id, nameAr: e.residencyLicense!.commercialNameAr, licenseNumber: e.residencyLicense!.licenseNumber, fileNumber: e.residencyLicense!.fileNumber },
   }));
-  return { people: people.sort((a, b) => Number(!!b.workLicenseId) - Number(!!a.workLicenseId) || Number(b.here) - Number(a.here)), licenses };
+  // One group per company, this one first.
+  const companies = new Map<string, { id: string; nameAr: string; licenses: { id: string; nameAr: string; licenseNumber: string; isMain: boolean }[] }>();
+  for (const l of [...licenses].sort((x, y) => Number(y.companyId === companyId) - Number(x.companyId === companyId) || x.company.nameAr.localeCompare(y.company.nameAr, "ar"))) {
+    const group = companies.get(l.companyId) ?? { id: l.companyId, nameAr: l.company.nameAr, licenses: [] };
+    group.licenses.push({ id: l.id, nameAr: l.commercialNameAr, licenseNumber: l.licenseNumber, isMain: l.isMainLicense }); companies.set(l.companyId, group);
+  }
+  return { people: people.sort((x, y) => Number(y.here) - Number(x.here) || Number(!!y.workLicenseId) - Number(!!x.workLicenseId)), companies: [...companies.values()] };
 }
 
 /**

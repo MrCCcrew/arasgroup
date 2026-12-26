@@ -2,7 +2,7 @@ import { contractingSiteHome } from "@/lib/users/account-kind";
 import Image from "next/image";
 import { companyTypeLabel } from "@/components/modern/company-meta";
 import Link from "next/link";
-import { CompanyTree } from "@/components/dashboard/company-tree";
+import { CompanyLauncher } from "@/components/dashboard/company-launcher";
 import { redirect } from "next/navigation";
 import { AlertTriangle, Building2, Search, TrendingUp, Truck, UserRound, Users } from "lucide-react";
 import { Header } from "@/components/layout/header";
@@ -194,24 +194,9 @@ export default async function GroupDashboardPage({ searchParams }: { searchParam
       <Header title="لوحة تحكم المجموعة" subtitle="عبد الفتاح راشد سليمان - الكويت" />
 
       {/* Quick Access - Companies */}
-      <section className="border-b bg-gradient-to-b from-background via-background to-muted/30">
-        <div className="page-container py-4">
-          <div className="rounded-2xl border bg-card/95 p-3 shadow-sm">
-            <div className="mb-3 flex items-center justify-between gap-3 px-1">
-              <div className="flex items-center gap-2">
-                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary/10 text-primary"><Building2 size={18} /></span>
-                <div>
-                  <h2 className="text-sm font-bold">{"\u0627\u0644\u0648\u0635\u0648\u0644 \u0627\u0644\u0633\u0631\u064a\u0639 \u0644\u0644\u0634\u0631\u0643\u0627\u062a"}</h2>
-                  <p className="text-xs text-muted-foreground">{"\u0627\u062e\u062a\u0631 \u0627\u0644\u0634\u0631\u0643\u0629 \u0644\u0644\u062f\u062e\u0648\u0644 \u0625\u0644\u0649 \u0644\u0648\u062d\u0629 \u0627\u0644\u062a\u062d\u0643\u0645 \u0627\u0644\u062e\u0627\u0635\u0629 \u0628\u0647\u0627"}</p>
-                </div>
-              </div>
-              <span className="rounded-full bg-muted px-3 py-1 text-xs font-medium text-muted-foreground">{companies.length} {"\u0634\u0631\u0643\u0629"}</span>
-            </div>
-
-            <CompanyTree companies={treeCompanies} maxHeight="24rem" />
-          </div>
-        </div>
-      </section>
+      <div className="page-container pb-0">
+        <CompanyLauncher companies={treeCompanies} />
+      </div>
       <div className="page-container">
         <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
           <StatCard icon={<Building2 size={20} className="text-blue-600" />} label="إجمالي الشركات" value={companies.length} bg="bg-blue-50" />

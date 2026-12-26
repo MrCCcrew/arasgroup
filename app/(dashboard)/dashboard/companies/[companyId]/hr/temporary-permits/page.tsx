@@ -10,13 +10,13 @@ import { PermitDialog, type PermitRow, type PermitTask } from "@/components/hr/t
 
 const copy = {
   ar: {
-    title: "أذون العمل المؤقتة", subtitle: "اللي إقامتهم على شركة أو ترخيص تاني وشغالين هنا بإذن رسمي", from: "الإقامة:", to: "الشغل:", paidBy: (name: string) => `راتبه في مسير ${name}`, add: "إذن عمل مؤقت جديد", search: "بحث بالاسم أو الرقم المدني أو رقم الملف",
+    title: "أذون العمل المؤقتة", subtitle: "اللي شغالين هنا وإقامتهم على ترخيص تاني، وموظفينا اللي شغالين في شركة تانية", from: "الإقامة:", to: "الشغل:", paidBy: (name: string) => `راتبه في مسير ${name}`, worksIn: (name: string) => `شغال في ${name}`, add: "إذن عمل مؤقت جديد", search: "بحث بالاسم أو الرقم المدني أو رقم الملف",
     all: "الكل", working: "شغالين دلوقتي", soon: "قربت تنتهي", over: "انتهت ولسه شغالين", ended: "اتقفلت", empty: "لا توجد أذون عمل مؤقتة", loading: "جاري التحميل...", failed: "تعذر التحميل",
     name: "الاسم", civil: "الرقم المدني", file: "رقم ملف الشركة", duration: "المدة", start: "البداية", end: "النهاية", salary: "الراتب", status: "الحالة", renew: "تجديد", edit: "تعديل", finish: "إنهاء", earlier: "أذون سابقة", days: (n: number) => `فاضل ${n} يوم`,
     months: { 1: "شهر", 3: "3 شهور", 6: "6 شهور", 12: "سنة" } as Record<number, string>, statuses: { ACTIVE: "ساري", UPCOMING: "لسه ما بدأش", EXPIRING: "قرب ينتهي", EXPIRED: "انتهى", ENDED: "مقفول" },
   },
   en: {
-    title: "Temporary Work Permits", subtitle: "Residency on another company or license, working here on an official permit", from: "Residency:", to: "Works on:", paidBy: (name: string) => `Paid by ${name}`, add: "New temporary permit", search: "Search name, Civil ID or file number",
+    title: "Temporary Work Permits", subtitle: "People working here on another residency license, and our own people working elsewhere", from: "Residency:", to: "Works on:", paidBy: (name: string) => `Paid by ${name}`, worksIn: (name: string) => `Working at ${name}`, add: "New temporary permit", search: "Search name, Civil ID or file number",
     all: "All", working: "Working now", soon: "Expiring soon", over: "Expired, still working", ended: "Closed", empty: "No temporary work permits", loading: "Loading...", failed: "Unable to load",
     name: "Name", civil: "Civil ID", file: "Sponsor file no.", duration: "Duration", start: "Start", end: "End", salary: "Salary", status: "Status", renew: "Renew", edit: "Edit", finish: "End", earlier: "Earlier permits", days: (n: number) => `${n} days left`,
     months: { 1: "1 month", 3: "3 months", 6: "6 months", 12: "1 year" } as Record<number, string>, statuses: { ACTIVE: "Active", UPCOMING: "Not started", EXPIRING: "Expiring soon", EXPIRED: "Expired", ENDED: "Closed" },
@@ -63,6 +63,7 @@ export default function TemporaryPermitsPage() {
                 <tr key={row.id}>
                   <td><Link href={`/dashboard/companies/${row.payroll?.companyId ?? companyId}/hr/employees/${row.employeeId}`} className="font-medium text-primary hover:underline">{row.nameAr}</Link>
                     {row.earlier.length > 0 && <details className="text-xs text-muted-foreground"><summary className="cursor-pointer">{t.earlier} ({row.earlier.length})</summary>{row.earlier.map((old) => <p key={old.id} className="number">{old.startDate} ← {old.endDate} · {t.months[old.durationMonths]} · {old.sponsorFileNumber}</p>)}</details>}
+                    {row.worksIn && <p className="text-xs font-bold text-violet-800">{t.worksIn(row.worksIn)}</p>}
                     {row.payroll && <p className="text-xs text-muted-foreground">{t.paidBy(row.payroll.nameAr)}</p>}
                     {row.notes && <p className="text-xs text-muted-foreground">{row.notes}</p>}</td>
                   <td className="number" dir="ltr">{row.civilId ?? "—"}</td><td><span className="number">{row.sponsorFileNumber}</span>{row.sponsorLicense && <p className="text-xs text-muted-foreground">{t.from} {row.sponsorLicense.commercialNameAr}<br />{t.to} {row.workLicense?.commercialNameAr} ({row.workLicense?.licenseNumber})</p>}</td><td>{t.months[row.durationMonths] ?? row.durationMonths}</td>

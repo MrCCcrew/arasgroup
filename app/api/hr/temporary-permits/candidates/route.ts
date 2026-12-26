@@ -10,6 +10,6 @@ export async function GET(request: NextRequest) {
   const companyId = request.nextUrl.searchParams.get("companyId") ?? "";
   const denied = assertCompanyAccess(session, companyId) ?? assertPermission(session, "HR", "CREATE", { companyId }); if (denied) return denied;
   const companies = await prisma.company.findMany({ where: { isActive: true, ...(session.isSuperAdmin ? {} : { id: { in: session.companyAccess } }) }, select: { id: true } });
-  const ids = companies.map((c) => c.id).filter((id) => hasPermission(session, "HR", "UPDATE", { companyId: id }));
-  return NextResponse.json({ success: true, data: await groupPermitCandidates(companyId, ids, getAccessibleBranchIds(session, companyId)) }, { headers: { "Cache-Control": "no-store" } });
+  const allowed = (action: "CREATE" | "UPDATE") => companies.map((c) => c.id).filter((id) => hasPermission(session, "HR", action, { companyId: id }));
+  return NextResponse.json({ success: true, data: await groupPermitCandidates(companyId, allowed("UPDATE"), allowed("CREATE"), getAccessibleBranchIds(session, companyId)) }, { headers: { "Cache-Control": "no-store" } });
 }
