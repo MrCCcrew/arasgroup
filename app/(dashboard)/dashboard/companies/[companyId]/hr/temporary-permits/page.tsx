@@ -10,13 +10,13 @@ import { PermitDialog, type PermitRow, type PermitTask } from "@/components/hr/t
 
 const copy = {
   ar: {
-    title: "أذون العمل المؤقتة", subtitle: "عمال وموظفين إقامتهم على شركات خارج المجموعة وشغالين هنا بإذن رسمي", add: "إذن عمل مؤقت جديد", search: "بحث بالاسم أو الرقم المدني أو رقم الملف",
+    title: "أذون العمل المؤقتة", subtitle: "اللي إقامتهم على شركة أو ترخيص تاني وشغالين هنا بإذن رسمي", from: "الإقامة:", to: "الشغل:", paidBy: (name: string) => `راتبه في مسير ${name}`, add: "إذن عمل مؤقت جديد", search: "بحث بالاسم أو الرقم المدني أو رقم الملف",
     all: "الكل", working: "شغالين دلوقتي", soon: "قربت تنتهي", over: "انتهت ولسه شغالين", ended: "اتقفلت", empty: "لا توجد أذون عمل مؤقتة", loading: "جاري التحميل...", failed: "تعذر التحميل",
     name: "الاسم", civil: "الرقم المدني", file: "رقم ملف الشركة", duration: "المدة", start: "البداية", end: "النهاية", salary: "الراتب", status: "الحالة", renew: "تجديد", edit: "تعديل", finish: "إنهاء", earlier: "أذون سابقة", days: (n: number) => `فاضل ${n} يوم`,
     months: { 1: "شهر", 3: "3 شهور", 6: "6 شهور", 12: "سنة" } as Record<number, string>, statuses: { ACTIVE: "ساري", UPCOMING: "لسه ما بدأش", EXPIRING: "قرب ينتهي", EXPIRED: "انتهى", ENDED: "مقفول" },
   },
   en: {
-    title: "Temporary Work Permits", subtitle: "Workers sponsored outside the group, working here on an official permit", add: "New temporary permit", search: "Search name, Civil ID or file number",
+    title: "Temporary Work Permits", subtitle: "Residency on another company or license, working here on an official permit", from: "Residency:", to: "Works on:", paidBy: (name: string) => `Paid by ${name}`, add: "New temporary permit", search: "Search name, Civil ID or file number",
     all: "All", working: "Working now", soon: "Expiring soon", over: "Expired, still working", ended: "Closed", empty: "No temporary work permits", loading: "Loading...", failed: "Unable to load",
     name: "Name", civil: "Civil ID", file: "Sponsor file no.", duration: "Duration", start: "Start", end: "End", salary: "Salary", status: "Status", renew: "Renew", edit: "Edit", finish: "End", earlier: "Earlier permits", days: (n: number) => `${n} days left`,
     months: { 1: "1 month", 3: "3 months", 6: "6 months", 12: "1 year" } as Record<number, string>, statuses: { ACTIVE: "Active", UPCOMING: "Not started", EXPIRING: "Expiring soon", EXPIRED: "Expired", ENDED: "Closed" },
@@ -61,10 +61,11 @@ export default function TemporaryPermitsPage() {
               {shown.length === 0 && !error && <tr><td colSpan={9} className="py-10 text-center text-muted-foreground">{loading ? t.loading : t.empty}</td></tr>}
               {shown.map((row) => (
                 <tr key={row.id}>
-                  <td><Link href={`/dashboard/companies/${companyId}/hr/employees/${row.employeeId}`} className="font-medium text-primary hover:underline">{row.nameAr}</Link>
+                  <td><Link href={`/dashboard/companies/${row.payroll?.companyId ?? companyId}/hr/employees/${row.employeeId}`} className="font-medium text-primary hover:underline">{row.nameAr}</Link>
                     {row.earlier.length > 0 && <details className="text-xs text-muted-foreground"><summary className="cursor-pointer">{t.earlier} ({row.earlier.length})</summary>{row.earlier.map((old) => <p key={old.id} className="number">{old.startDate} ← {old.endDate} · {t.months[old.durationMonths]} · {old.sponsorFileNumber}</p>)}</details>}
+                    {row.payroll && <p className="text-xs text-muted-foreground">{t.paidBy(row.payroll.nameAr)}</p>}
                     {row.notes && <p className="text-xs text-muted-foreground">{row.notes}</p>}</td>
-                  <td className="number" dir="ltr">{row.civilId ?? "—"}</td><td className="number">{row.sponsorFileNumber}</td><td>{t.months[row.durationMonths] ?? row.durationMonths}</td>
+                  <td className="number" dir="ltr">{row.civilId ?? "—"}</td><td><span className="number">{row.sponsorFileNumber}</span>{row.sponsorLicense && <p className="text-xs text-muted-foreground">{t.from} {row.sponsorLicense.commercialNameAr}<br />{t.to} {row.workLicense?.commercialNameAr} ({row.workLicense?.licenseNumber})</p>}</td><td>{t.months[row.durationMonths] ?? row.durationMonths}</td>
                   <td className="number whitespace-nowrap">{row.startDate}</td><td className="number whitespace-nowrap">{row.endDate}</td><td className="number">{row.salary.toFixed(3)}</td>
                   <td><span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ${statusColor[row.status]}`}>{t.statuses[row.status]}{row.status === "ENDED" && row.endedAt ? ` ${row.endedAt}` : ""}</span>{(row.status === "ACTIVE" || row.status === "EXPIRING") && <p className="mt-1 whitespace-nowrap text-xs text-muted-foreground">{t.days(row.daysLeft)}</p>}</td>
                   <td>{can.edit && row.status !== "ENDED" && <div className="flex gap-1">{(["renew", "edit", "end"] as const).map((mode) => <button key={mode} type="button" onClick={() => setTask({ mode, row })} className={`whitespace-nowrap rounded-lg border px-2 py-1 text-xs ${mode === "end" ? "border-red-200 text-red-700 hover:bg-red-50" : "hover:bg-muted"}`}>{mode === "renew" ? t.renew : mode === "edit" ? t.edit : t.finish}</button>)}</div>}</td>

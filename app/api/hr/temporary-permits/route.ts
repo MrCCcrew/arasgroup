@@ -3,7 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { assertCompanyAccess, assertPermission, requireRequestSession } from "@/lib/auth/access";
 import { getAccessibleBranchIds, hasPermission } from "@/lib/auth/permissions";
-import { addTemporaryWorker, temporaryWorkerTypes } from "@/lib/hr/temporary-permits";
+import { addGroupPermit, addTemporaryWorker, PermitError, temporaryWorkerTypes } from "@/lib/hr/temporary-permits";
 import { permitDaysLeft, permitStatus } from "@/lib/hr/temporary-permit-dates";
 import { permitFailed, permitTerms, permitTermsSchema } from "./shared";
 
@@ -16,6 +16,8 @@ const schema = permitTermsSchema.extend({
   attachExisting: z.boolean().default(false),
 });
 
+const groupSchema = permitTermsSchema.omit({ sponsorFileNumber: true }).extend({ companyId: z.string().min(1), employeeId: z.string({ required_error: "اختر الموظف" }).min(1, "اختر الموظف"), workLicenseId: z.string({ required_error: "اختر ترخيص الشغل" }).min(1, "اختر ترخيص الشغل") });
+
 export async function GET(request: NextRequest) {
   const session = await requireRequestSession(request); if (session instanceof NextResponse) return session;
   const companyId = request.nextUrl.searchParams.get("companyId") ?? "";
@@ -24,8 +26,8 @@ export async function GET(request: NextRequest) {
   const [company, permits] = await Promise.all([
     prisma.company.findUnique({ where: { id: companyId }, select: { type: true } }),
     prisma.temporaryWorkPermit.findMany({
-      where: { companyId, employee: { isDeleted: false, ...(branchIds.length ? { OR: [{ branchId: { in: branchIds } }, { branchId: null }] } : {}) } },
-      include: { employee: { select: { nameAr: true, civilId: true, phone: true, baseSalary: true, isActive: true } } }, orderBy: [{ startDate: "desc" }, { createdAt: "desc" }],
+      where: { companyId, employee: { isDeleted: false, ...(branchIds.length ? { OR: [{ branchId: { in: branchIds } }, { branchId: null }, { companyId: { not: companyId } }] } : {}) } },
+      include: { employee: { select: { nameAr: true, civilId: true, phone: true, baseSalary: true, isActive: true, companyId: true, company: { select: { nameAr: true } } } }, sponsorLicense: { select: { commercialNameAr: true, licenseNumber: true } }, workLicense: { select: { commercialNameAr: true, licenseNumber: true } } }, orderBy: [{ startDate: "desc" }, { createdAt: "desc" }],
     }),
   ]);
   // The newest permit speaks for the worker; the older ones are listed under it.
@@ -40,6 +42,7 @@ export async function GET(request: NextRequest) {
   const day = (date: Date | null) => date && date.toISOString().slice(0, 10);
   const data = [...workers.values()].map(([permit, ...earlier]) => ({
     id: permit.id, employeeId: permit.employeeId, nameAr: permit.employee.nameAr, civilId: permit.employee.civilId, phone: permit.employee.phone, salary: Number(permit.employee.baseSalary ?? 0),
+    payroll: permit.employee.companyId === companyId ? null : { companyId: permit.employee.companyId, nameAr: permit.employee.company.nameAr }, sponsorLicense: permit.sponsorLicense, workLicense: permit.workLicense,
     sponsorFileNumber: permit.sponsorFileNumber, durationMonths: permit.durationMonths, startDate: day(permit.startDate), endDate: day(permit.endDate), endedAt: day(permit.endedAt), notes: permit.notes, isActive: permit.employee.isActive,
     status: statusOf(permit, earlier[0]), daysLeft: permitDaysLeft(permit.endDate),
     earlier: earlier.map((old) => ({ id: old.id, durationMonths: old.durationMonths, startDate: day(old.startDate), endDate: day(old.endDate), sponsorFileNumber: old.sponsorFileNumber })),
@@ -51,7 +54,15 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   const session = await requireRequestSession(request); if (session instanceof NextResponse) return session;
   try {
-    const parsed = schema.safeParse(await request.json().catch(() => null));
+    const body = await request.json().catch(() => null);
+    if (body?.source === "GROUP") {
+      const group = groupSchema.safeParse(body); if (!group.success) throw new PermitError(group.error.errors[0].message);
+      const { companyId, employeeId, workLicenseId, ...terms } = group.data;
+      const employee = await prisma.employee.findUnique({ where: { id: employeeId }, select: { companyId: true } }); if (!employee) throw new PermitError("الموظف غير موجود أو غير نشط", 404);
+      const denied = assertCompanyAccess(session, companyId) ?? assertPermission(session, "HR", "CREATE", { companyId }) ?? assertCompanyAccess(session, employee.companyId) ?? assertPermission(session, "HR", "UPDATE", { companyId: employee.companyId }); if (denied) return denied;
+      return NextResponse.json({ success: true, data: await addGroupPermit(companyId, session.id, employeeId, workLicenseId, { durationMonths: terms.durationMonths, startDate: new Date(terms.startDate), notes: terms.notes || null }) }, { status: 201 });
+    }
+    const parsed = schema.safeParse(body);
     if (!parsed.success) return NextResponse.json({ success: false, error: parsed.error.errors[0].message }, { status: 400 });
     const data = parsed.data;
     const denied = assertCompanyAccess(session, data.companyId) ?? assertPermission(session, "HR", "CREATE", { companyId: data.companyId }); if (denied) return denied;

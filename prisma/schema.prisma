@@ -3105,6 +3105,8 @@ model License {
   branchLicenses            License[]                   @relation("LicenseHierarchy")
   employees                 Employee[]
   residencyEmployees        Employee[]                  @relation("EmployeeResidencyLicense")
+  sponsoredPermits          TemporaryWorkPermit[]       @relation("PermitSponsorLicense")
+  workPermits               TemporaryWorkPermit[]       @relation("PermitWorkLicense")
   workPermitEmployees       Employee[]                  @relation("EmployeeWorkPermitLicense")
   investorAccountAgreements InvestorAccountAgreement[]
   employeeAssignments       EmployeeLicenseAssignment[]
@@ -4346,6 +4348,9 @@ model TemporaryWorkPermit {
   employeeId        String
   /// File number of the company that sponsors the residency.
   sponsorFileNumber String
+  /// Residency inside the group: the license it is on, and the license the permit lets them work for.
+  sponsorLicenseId  String?
+  workLicenseId     String?
   /// 1, 3, 6 or 12.
   durationMonths    Int
   startDate         DateTime  @db.Date
@@ -4360,8 +4365,12 @@ model TemporaryWorkPermit {
   createdAt         DateTime  @default(now())
   company           Company   @relation(fields: [companyId], references: [id], onDelete: Restrict)
   employee          Employee  @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  sponsorLicense    License?  @relation("PermitSponsorLicense", fields: [sponsorLicenseId], references: [id], onDelete: Restrict)
+  workLicense       License?  @relation("PermitWorkLicense", fields: [workLicenseId], references: [id], onDelete: Restrict)
   @@index([companyId, endDate])
   @@index([employeeId])
+  @@index([sponsorLicenseId])
+  @@index([workLicenseId])
   @@map("temporary_work_permits")
 }
 

@@ -4,6 +4,7 @@ import { NextRequest } from "next/server";
 import { prisma } from "../lib/db";
 import { initializeCompanyChart } from "../lib/accounting/company-chart";
 import { GET, POST } from "../app/api/hr/temporary-permits/route";
+import { GET as candidates } from "../app/api/hr/temporary-permits/candidates/route";
 import { PATCH } from "../app/api/hr/temporary-permits/[permitId]/route";
 import { GET as listEmployees } from "../app/api/hr/employees/route";
 import { POST as createSalary } from "../app/api/hr/salaries/route";
@@ -72,12 +73,37 @@ async function main() {
     await status(await act(soon.id, { action: "END", date: shift(1), staysEmployed: true }), 400); await status(await act(soon.id, { action: "END", date: today }), 400);
     await status(await act(soon.id, { action: "END", date: today, staysEmployed: true }), 200); assert((await payroll()).includes(soon.employeeId)); await status(await move(), 200);
     await status(await act(old.id, { action: "END", date: today, staysEmployed: false }), 200); assert(!(await payroll()).includes(old.employeeId)); assert.deepEqual(await permitsToRenew([companyId]), []); await status(await act(old.id, { action: "RENEW", ...terms, startDate: today }), 409);
+
+    // Inside the group: residency on one license, work on another; payroll stays put and the licenses follow the permit.
+    const license = (values: { companyId: string; licenseNumber: string; fileNumber?: string; status?: string }) => prisma.license.create({ data: { commercialNameAr: values.licenseNumber, ...values } });
+    const main = await license({ companyId, licenseNumber: "M", fileNumber: "F-MAIN" }), branch = await license({ companyId, licenseNumber: "B" }), away = await license({ companyId: other, licenseNumber: "O", fileNumber: "F-OTHER" }), cancelled = await license({ companyId, licenseNumber: "C", status: "CANCELLED" });
+    const person = (company: string, residencyLicenseId: string | null) => prisma.employee.create({ data: { companyId: company, nameAr: "من المجموعة", type: "OTHER", civilId: civil(), baseSalary: 200, licenseId: residencyLicenseId, residencyLicenseId, workPermitLicenseId: residencyLicenseId } });
+    const here = await person(companyId, main.id), guest = await person(other, away.id), unknown = await person(companyId, null), noFile = await person(companyId, branch.id);
+    const issue = (employeeId: string, workLicenseId: string, values: object = {}, headers = admin) => POST(new NextRequest(url, { method: "POST", headers, body: JSON.stringify({ source: "GROUP", companyId, employeeId, workLicenseId, durationMonths: 6, startDate: today, sponsorFileNumber: "typed", ...values }) }));
+    const licensesOf = async (id: string) => { const e = await prisma.employee.findUniqueOrThrow({ where: { id } }); return [e.licenseId, e.residencyLicenseId, e.workPermitLicenseId, e.companyId]; };
+    const offered = async () => (await status(await candidates(new NextRequest(`${url}?companyId=${companyId}`, { headers: admin })), 200)).data as { people: { id: string }[]; licenses: { id: string }[] };
+    assert.deepEqual((await offered()).licenses.map((l) => l.id).sort(), [main.id, branch.id].sort()); const names = (await offered()).people.map((p) => p.id); assert(names.includes(here.id) && names.includes(guest.id) && !names.includes(unknown.id));
+    for (const [who, where] of [[here.id, main.id], [here.id, cancelled.id], [here.id, away.id], [unknown.id, branch.id], [noFile.id, main.id]]) await status(await issue(who, where), 400);
+    await status(await issue(here.id, branch.id, {}, outsider), 403);
+    const two = await Promise.all([issue(here.id, branch.id), issue(here.id, branch.id)]); assert.deepEqual(two.map((r) => r.status).sort(), [201, 409]);
+    const mine = (await list()).find((row) => row.employeeId === here.id)! as unknown as { id: string; sponsorFileNumber: string; payroll: unknown }; assert.equal(mine.sponsorFileNumber, "F-MAIN"); assert.equal(mine.payroll, null);
+    assert.deepEqual(await licensesOf(here.id), [branch.id, main.id, branch.id, companyId]); assert(!(await offered()).people.some((p) => p.id === here.id));
+    const visiting = (await status(await issue(guest.id, main.id, { startDate: shift(-20), durationMonths: 1 }), 201)).data; assert.deepEqual(await licensesOf(guest.id), [away.id, away.id, main.id, other]);
+    assert(!(await payroll()).includes(guest.id)); assert.equal(((await list()).find((row) => row.employeeId === guest.id) as unknown as { payroll: { companyId: string } }).payroll.companyId, other);
+    assert.deepEqual((await permitsToRenew([companyId])).map((p) => p.id), [visiting.id]); assert.deepEqual(await permitsToRenew([other]), []);
+    await status(await transfer(new NextRequest(url, { method: "POST", headers: admin, body: JSON.stringify({ toCompanyId: companyId, date: today, serviceMode: "NEW" }) }), { params: Promise.resolve({ employeeId: guest.id }) }), 409);
+    await status(await act(visiting.id, { action: "RENEW", ...terms, startDate: new Date(Date.parse(visiting.endDate) + 86400000).toISOString().slice(0, 10) }), 200);
+    const again = (await list()).find((row) => row.employeeId === guest.id)! as unknown as { id: string; sponsorFileNumber: string; workLicense: { licenseNumber: string } }; assert.equal(again.sponsorFileNumber, "F-OTHER"); assert.equal(again.workLicense.licenseNumber, "M");
+    await status(await act(visiting.id, { action: "END", date: today, staysEmployed: true }), 409); const wide = (await status(await issue(guest.id, branch.id), 409)); assert(wide.error);
+    const current = await prisma.temporaryWorkPermit.findUniqueOrThrow({ where: { id: again.id } }); await prisma.temporaryWorkPermit.update({ where: { id: again.id }, data: { startDate: new Date(today) } }); assert(current);
+    await status(await act(again.id, { action: "END", date: today, staysEmployed: true, residencyMoved: true }), 400); await status(await act(again.id, { action: "END", date: today, staysEmployed: true }), 200); assert.deepEqual(await licensesOf(guest.id), [away.id, away.id, away.id, other]); assert.equal((await prisma.employee.findUniqueOrThrow({ where: { id: guest.id } })).isActive, true);
+    await status(await act(mine.id, { action: "END", date: today, staysEmployed: true, residencyMoved: true }), 200); assert.deepEqual(await licensesOf(here.id), [branch.id, branch.id, branch.id, companyId]);
     console.log("temporary permits: all checks passed");
   } finally {
     const where = { companyId: { in: [companyId, other] } };
     await prisma.auditLog.deleteMany({ where }); await prisma.notification.deleteMany({ where }); await prisma.temporaryWorkPermit.deleteMany({ where }); await prisma.employeeTransfer.deleteMany({ where: { fromCompanyId: companyId } });
     const batches = (await prisma.salaryBatch.findMany({ where, select: { id: true } })).map((b) => b.id); await prisma.salaryItem.deleteMany({ where: { batchId: { in: batches } } }); await prisma.salaryPayment.deleteMany({ where: { batchId: { in: batches } } }); await prisma.salaryBatch.deleteMany({ where });
-    await prisma.journalEntry.deleteMany({ where }); await prisma.employee.deleteMany({ where }); await prisma.company.deleteMany({ where: { id: { in: [companyId, other] } } }); await prisma.$disconnect();
+    await prisma.journalEntry.deleteMany({ where }); await prisma.employee.deleteMany({ where }); await prisma.license.deleteMany({ where }); await prisma.company.deleteMany({ where: { id: { in: [companyId, other] } } }); await prisma.$disconnect();
   }
 }
 main().catch((error) => { console.error(error); process.exit(1); });
