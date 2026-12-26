@@ -51,6 +51,34 @@ const ADMIN_TYPES = ["DELIVERY_ADMIN", "OFFICE_EMPLOYEE", "ACCOUNTANT", "MANDOUB
 
 type EmployeeType = keyof typeof typeLabels.ar;
 
+type LicenseName = { commercialNameAr: string; commercialNameEn: string | null };
+
+/** The licenses on a file, one line each: a license used for several things is named once with all its uses. */
+function licenseLines(
+  employee: {
+    residencyLicenseId: string | null; residencyLicense: LicenseName | null;
+    workPermitLicenseId: string | null; workPermitLicense: LicenseName | null;
+    licenseId: string | null; license: (LicenseName & { isMainLicense: boolean; mainLicenseId: string | null; mainLicense: LicenseName | null }) | null;
+  },
+  locale: "ar" | "en",
+) {
+  const en = locale === "en";
+  const lines: { id: string; name: string; uses: string[] }[] = [];
+  const add = (use: string, id: string | null | undefined, license: LicenseName | null | undefined, always = false) => {
+    if (!license && !always) return;
+    const key = license && id ? id : "none";
+    const line = lines.find((row) => row.id === key);
+    if (line) line.uses.push(use);
+    else lines.push({ id: key, uses: [use], name: license ? (en ? license.commercialNameEn ?? license.commercialNameAr : license.commercialNameAr) : en ? "Not set" : "غير محدد" });
+  };
+  const own = employee.license;
+  add(en ? "Residency" : "الإقامة", employee.residencyLicenseId, employee.residencyLicense, true);
+  add(en ? "Work" : "العمل", employee.workPermitLicenseId, employee.workPermitLicense, true);
+  add(en ? "Main" : "الرئيسي", own?.isMainLicense ? employee.licenseId : own?.mainLicenseId, own?.isMainLicense ? own : own?.mainLicense);
+  if (own && !own.isMainLicense) add(en ? "Sub" : "الفرعي", employee.licenseId, own);
+  return lines;
+}
+
 function buildEmployeesHref(
   companyId: string,
   params: EmployeeListFilters = {},
@@ -191,8 +219,6 @@ export default async function EmployeesPage({ params, searchParams }: Props) {
   const subtitle = showingDeleted
     ? `${deletedCount} ${locale === "en" ? "deleted employee(s)" : "موظف محذوف"}`
     : `${totalCount} ${locale === "en" ? "active employee(s)" : "موظف نشط"}`;
-  const showInvestorColumn = (!query.group || query.group === "investor") && query.category !== "admins";
-  const tableColSpan = showInvestorColumn ? (showingDeleted ? 16 : 15) : showingDeleted ? 15 : 14;
 
   const printQuery = employeeListParams(query);
   const printHref = `/dashboard/companies/${companyId}/hr/employees/print${printQuery.toString() ? `?${printQuery.toString()}` : ""}`;
@@ -377,217 +403,115 @@ export default async function EmployeesPage({ params, searchParams }: Props) {
           subLicenses={subLicenses}
         />
 
+        {/* Related details share a column so the whole row fits without sideways scrolling; below 1200px each row becomes a card. */}
         <div className="overflow-hidden rounded-xl border bg-card">
-          <div className="overflow-x-auto">
-            <table className="ar-table">
-              <thead>
+          <table className="ar-table emp-table">
+            <thead>
+              <tr>
+                <th>{locale === "en" ? "Employee" : "الموظف"}</th>
+                <th>{locale === "en" ? "Civil ID and residency" : "الرقم المدني والإقامة"}</th>
+                <th>{locale === "en" ? "Position and salary" : "الوظيفة والراتب"}</th>
+                <th>{locale === "en" ? "Licenses" : "التراخيص"}</th>
+                <th>{locale === "en" ? "Phone and residence" : "التليفون والسكن"}</th>
+                <th>{showingDeleted ? (locale === "en" ? "Deleted at" : "تاريخ الحذف") : locale === "en" ? "Actions" : "إجراءات"}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {employees.length === 0 ? (
                 <tr>
-                  <th>{locale === "en" ? "Employee No." : "رقم الموظف"}</th>
-                  <th>{locale === "en" ? "Name" : "الاسم"}</th>
-                  <th>{locale === "en" ? "Civil ID" : "الرقم المدني"}</th>
-                  <th>{locale === "en" ? "Residency expiry" : "تاريخ انتهاء الإقامة"}</th>
-                  <th>{locale === "en" ? "Position" : "الوظيفة"}</th>
-                  <th>{locale === "en" ? "Salary (KD)" : "الراتب (د.ك)"}</th>
-                  {showInvestorColumn ? <th>{locale === "en" ? "Investor" : "المسئول"}</th> : null}
-                  <th>{locale === "en" ? "Residency license" : "ترخيص الإقامة"}</th>
-                  <th>{locale === "en" ? "Work permit license" : "ترخيص العمل"}</th>
-                  <th>{locale === "en" ? "Residence location" : "مكان السكن"}</th>
-                  <th>{locale === "en" ? "Phone" : "التليفون"}</th>
-                  <th>{locale === "en" ? "Main license" : "الترخيص الرئيسي"}</th>
-                  <th>{locale === "en" ? "Sub license" : "الترخيص الفرعي"}</th>
-                  <th>{locale === "en" ? "Authorized signer" : "المفوض بالتوقيع"}</th>
-                  {showingDeleted ? <th>{locale === "en" ? "Deleted at" : "تاريخ الحذف"}</th> : null}
-                  <th>{locale === "en" ? "Actions" : "إجراءات"}</th>
+                  <td colSpan={6} className="py-8 text-center text-muted-foreground">
+                    {locale === "en" ? "No employees found" : "لا يوجد موظفون"}
+                  </td>
                 </tr>
-              </thead>
-              <tbody>
-                {employees.length === 0 ? (
-                  <tr>
-                    <td colSpan={tableColSpan} className="py-8 text-center text-muted-foreground">
-                      {locale === "en" ? "No employees found" : "لا يوجد موظفون"}
-                    </td>
-                  </tr>
-                ) : (
-                  employees.map((employee: EmployeeRow) => {
-                    const days = daysUntilExpiry(employee.residencyExpiry);
-                    const isExpired = days !== null && days < 0;
-                    const isExpiringSoon = days !== null && days <= 60;
-                    const branchName = employee.branch
-                      ? locale === "en"
-                        ? employee.branch.nameEn ?? employee.branch.nameAr
-                        : employee.branch.nameAr
-                      : locale === "en"
-                        ? "No branch"
-                        : "بدون فرع";
+              ) : (
+                employees.map((employee: EmployeeRow) => {
+                  const days = daysUntilExpiry(employee.residencyExpiry);
+                  const isExpired = days !== null && days < 0;
+                  const isExpiringSoon = days !== null && days <= 60;
+                  const notSet = locale === "en" ? "Not set" : "غير محدد";
+                  const main = employee.license?.isMainLicense ? employee.license : employee.license?.mainLicense;
+                  const signer = main?.managerName;
 
-                    return (
-                      <tr
-                        key={employee.id}
-                        className={`transition-colors hover:bg-muted/20 ${!showingDeleted && isExpiringSoon ? "bg-yellow-50/30" : ""}`}
-                      >
-                        {/* 1. رقم الموظف */}
-                        <td className="number text-sm">
-                          {employee.employeeNumber ? (
-                            <span className="font-mono">{employee.employeeNumber}</span>
-                          ) : (
-                            <span className="text-muted-foreground">—</span>
-                          )}
-                        </td>
+                  return (
+                    <tr
+                      key={employee.id}
+                      className={`transition-colors hover:bg-muted/20 ${!showingDeleted && isExpiringSoon ? "bg-yellow-50/30" : ""}`}
+                    >
+                      <td>
+                        <Link href={`/dashboard/companies/${companyId}/hr/employees/${employee.id}`} className="font-semibold hover:text-primary hover:underline">{employee.nameAr}</Link>
+                        {employee.nameEn ? <p className="break-words text-xs text-muted-foreground" dir="ltr" style={{ textAlign: locale === "en" ? "left" : "right" }}>{employee.nameEn}</p> : null}
+                        <p className="mt-0.5 text-xs text-muted-foreground">{locale === "en" ? "No. " : "رقم "}<span className="font-mono">{employee.employeeNumber ?? "—"}</span></p>
+                        <PermitBadge permit={employee.temporaryPermits[0]} locale={locale} />
+                      </td>
 
-                        {/* 2. اسم الموظف */}
-                        <td className="emp-name">
-                          <div>
-                            <p className="font-medium">{employee.nameAr}</p>
-                            {employee.nameEn ? <p className="text-xs text-muted-foreground">{employee.nameEn}</p> : null}
-                            <PermitBadge permit={employee.temporaryPermits[0]} locale={locale} />
-                          </div>
-                        </td>
+                      <td data-label={locale === "en" ? "Civil ID and residency" : "الرقم المدني والإقامة"}>
+                        <p className="tabular-nums"><bdi dir="ltr">{employee.civilId ?? notSet}</bdi></p>
+                        <p className={`mt-0.5 text-xs ${isExpired ? "font-semibold text-red-700" : isExpiringSoon ? "font-semibold text-amber-700" : "text-muted-foreground"}`}>
+                          {isExpired ? (locale === "en" ? "Expired " : "انتهت ") : locale === "en" ? "Expires " : "تنتهي "}
+                          <bdi dir="ltr" className="tabular-nums">{employee.residencyExpiry ? formatDateShort(employee.residencyExpiry, "en-US") : notSet}</bdi>
+                        </p>
+                      </td>
 
-                        {/* 3. الرقم المدني */}
-                        <td className="number text-sm" dir="ltr">
-                          {employee.civilId ?? (locale === "en" ? "Not set" : "غير محدد")}
-                        </td>
-
-                        {/* 4. تاريخ انتهاء الإقامة */}
-                        <td className="text-sm">
-                          {employee.residencyExpiry ? formatDateShort(employee.residencyExpiry, "en-US") : locale === "en" ? "Not set" : "غير محدد"}
-                        </td>
-
-                        {/* 5. الوظيفة */}
-                        <td className="text-sm">
-                          {employee.position
-                            ? locale === "en"
-                              ? employee.position.nameEn ?? employee.position.nameAr
-                              : employee.position.nameAr
-                            : locale === "en"
-                              ? "Not set"
-                              : "غير محدد"}
-                        </td>
-
-                        {/* 6. الراتب */}
-                        <td className="number text-sm">
-                          {employee.baseSalary ? formatKWD(Number(employee.baseSalary), numberLocale) : locale === "en" ? "Not set" : "غير محدد"}
-                        </td>
-
-                        {/* 7. المسؤول (conditional) */}
-                        {showInvestorColumn ? (
-                          <td className="text-sm">
-                            {employee.investor ? (
-                              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-800">
-                                {locale === "en" ? employee.investor.nameEn ?? employee.investor.nameAr : employee.investor.nameAr}
-                              </span>
-                            ) : (
-                              <span className="rounded-full bg-blue-100 px-2 py-0.5 text-xs text-blue-800">
-                                {locale === "en" ? "Company Administration" : "إدارة الشركة"}
-                              </span>
-                            )}
-                          </td>
+                      <td data-label={locale === "en" ? "Position and salary" : "الوظيفة والراتب"}>
+                        <p>{employee.position ? (locale === "en" ? employee.position.nameEn ?? employee.position.nameAr : employee.position.nameAr) : <span className="text-muted-foreground">{notSet}</span>}</p>
+                        <p className="mt-0.5 font-semibold tabular-nums"><bdi dir="ltr">{employee.baseSalary ? formatKWD(Number(employee.baseSalary), numberLocale) : notSet}</bdi></p>
+                        {employee.investor ? (
+                          <span className="mt-1 inline-block rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-800">
+                            {locale === "en" ? employee.investor.nameEn ?? employee.investor.nameAr : employee.investor.nameAr}
+                          </span>
                         ) : null}
+                      </td>
 
-                        {/* 8. ترخيص الإقامة */}
-                        <td className="emp-lic text-sm">
-                          {employee.residencyLicense
-                            ? locale === "en"
-                              ? employee.residencyLicense.commercialNameEn ?? employee.residencyLicense.commercialNameAr
-                              : employee.residencyLicense.commercialNameAr
-                            : <span className="text-muted-foreground">—</span>}
-                        </td>
+                      <td data-label={locale === "en" ? "Licenses" : "التراخيص"}>
+                        {licenseLines(employee, locale).map((line) => (
+                          <p key={line.id} className="mb-1 last:mb-0">
+                            <span className="text-xs text-muted-foreground">{line.uses.join(locale === "en" ? ", " : " · ")}: </span>
+                            {line.name}
+                          </p>
+                        ))}
+                        <p className="mt-1 text-xs text-muted-foreground">{locale === "en" ? "Authorized signer: " : "المفوض بالتوقيع: "}{signer ?? notSet}</p>
+                      </td>
 
-                        {/* 9. ترخيص العمل */}
-                        <td className="emp-lic text-sm">
-                          {employee.workPermitLicense
-                            ? locale === "en"
-                              ? employee.workPermitLicense.commercialNameEn ?? employee.workPermitLicense.commercialNameAr
-                              : employee.workPermitLicense.commercialNameAr
-                            : <span className="text-muted-foreground">—</span>}
-                        </td>
+                      <td data-label={locale === "en" ? "Phone and residence" : "التليفون والسكن"}>
+                        <p className="tabular-nums"><bdi dir="ltr">{employee.phone ?? notSet}</bdi></p>
+                        <p className="mt-0.5 break-words text-xs text-muted-foreground">{employee.residentialAddress || "—"}</p>
+                      </td>
 
-                        {/* 10. التليفون */}
-                        <td className="max-w-64 whitespace-normal break-words">{employee.residentialAddress || "—"}</td>
-                        <td className="number text-sm" dir="ltr">
-                          {employee.phone ?? (locale === "en" ? "Not set" : "غير محدد")}
-                        </td>
-
-                        {/* 11. اسم الترخيص الرئيسي */}
-                        <td className="text-sm">
-                          {employee.license ? (
-                            employee.license.isMainLicense ? (
-                              locale === "en"
-                                ? employee.license.commercialNameEn ?? employee.license.commercialNameAr
-                                : employee.license.commercialNameAr
-                            ) : employee.license.mainLicense ? (
-                              locale === "en"
-                                ? employee.license.mainLicense.commercialNameEn ?? employee.license.mainLicense.commercialNameAr
-                                : employee.license.mainLicense.commercialNameAr
-                            ) : (
-                              <span className="text-muted-foreground">—</span>
-                            )
-                          ) : (
-                            <span className="text-muted-foreground">—</span>
-                          )}
-                        </td>
-
-                        {/* 12. اسم الترخيص الفرعي */}
-                        <td className="text-sm">
-                          {employee.license && !employee.license.isMainLicense
-                            ? locale === "en"
-                              ? employee.license.commercialNameEn ?? employee.license.commercialNameAr
-                              : employee.license.commercialNameAr
-                            : <span className="text-muted-foreground">—</span>}
-                        </td>
-
-                        {/* 13. المفوض بالتوقيع */}
-                        <td className="text-sm">
-                          {employee.license
-                            ? employee.license.isMainLicense
-                              ? employee.license.managerName ?? (locale === "en" ? "Not set" : "غير محدد")
-                              : employee.license.mainLicense?.managerName ?? (locale === "en" ? "Not set" : "غير محدد")
-                            : locale === "en"
-                              ? "Not set"
-                              : "غير محدد"}
-                        </td>
-
-                        {/* تاريخ الحذف (conditional) */}
+                      <td>
                         {showingDeleted ? (
-                          <td className="text-sm">{employee.deletedAt ? formatDateShort(employee.deletedAt, "en-US") : "—"}</td>
-                        ) : null}
-
-                        {/* الإجراءات */}
-                        <td>
-                          {showingDeleted ? (
-                            <div className="flex items-center gap-2">
-                              <RestoreEmployeeButton employeeId={employee.id} label={locale === "en" ? "Restore" : "استعادة"} />
-                              <PermanentDeleteEmployeeButton
-                                employeeId={employee.id}
-                                employeeName={employee.nameAr}
-                                label={locale === "en" ? "Delete permanently" : "حذف نهائي"}
-                              />
-                            </div>
-                          ) : (
-                            <div className="flex items-center gap-1">
-                              <Link
-                                href={`/dashboard/companies/${companyId}/hr/employees/${employee.id}`}
-                                className="rounded p-1.5 text-xs text-primary hover:underline"
-                              >
-                                {locale === "en" ? "View" : "عرض"}
-                              </Link>
-                              <Link
-                                href={`/dashboard/companies/${companyId}/hr/employees/${employee.id}/edit`}
-                                className="rounded p-1.5 text-xs text-muted-foreground hover:text-foreground hover:underline"
-                              >
-                                {locale === "en" ? "Edit" : "تعديل"}
-                              </Link>
-                              <DeleteButton apiUrl={`/api/hr/employees/${employee.id}`} label={locale === "en" ? "Delete" : "حذف"} />
-                            </div>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="w-full text-xs">{employee.deletedAt ? formatDateShort(employee.deletedAt, "en-US") : "—"}</span>
+                            <RestoreEmployeeButton employeeId={employee.id} label={locale === "en" ? "Restore" : "استعادة"} />
+                            <PermanentDeleteEmployeeButton
+                              employeeId={employee.id}
+                              employeeName={employee.nameAr}
+                              label={locale === "en" ? "Delete permanently" : "حذف نهائي"}
+                            />
+                          </div>
+                        ) : (
+                          <div className="flex flex-wrap items-center gap-1">
+                            <Link
+                              href={`/dashboard/companies/${companyId}/hr/employees/${employee.id}`}
+                              className="rounded p-1.5 text-xs text-primary hover:underline"
+                            >
+                              {locale === "en" ? "View" : "عرض"}
+                            </Link>
+                            <Link
+                              href={`/dashboard/companies/${companyId}/hr/employees/${employee.id}/edit`}
+                              className="rounded p-1.5 text-xs text-muted-foreground hover:text-foreground hover:underline"
+                            >
+                              {locale === "en" ? "Edit" : "تعديل"}
+                            </Link>
+                            <DeleteButton apiUrl={`/api/hr/employees/${employee.id}`} label={locale === "en" ? "Delete" : "حذف"} />
+                          </div>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
         </div>
       </div>
     </div>

@@ -342,3 +342,22 @@
 @media print {
   .negative-net-blink { animation: none; background: none; color: #b91c1c; box-shadow: none; }
 }
+
+/* Employees list: fits its page at any width. Below 1200px each row is a card with its own labels. */
+table.ar-table.emp-table { min-width: 0; table-layout: fixed; }
+.ar-table.emp-table td { vertical-align: top; overflow-wrap: anywhere; }
+.emp-table bdi { white-space: nowrap; }
+.emp-table th:nth-child(1) { width: 20%; }
+.emp-table th:nth-child(2) { width: 15%; }
+.emp-table th:nth-child(3) { width: 14%; }
+.emp-table th:nth-child(4) { width: 25%; }
+.emp-table th:nth-child(5) { width: 16%; }
+.emp-table th:nth-child(6) { width: 10%; }
+@media screen and (max-width: 1199px) {
+  .emp-table, .emp-table tbody { display: block; }
+  .emp-table thead { display: none; }
+  .emp-table tr { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: .75rem 1rem; padding: 1rem; border-bottom: 1px solid hsl(var(--border)); }
+  table.ar-table.emp-table tbody tr > td { display: block; padding: 0; border: 0; }
+  .emp-table td:first-child, .emp-table td:nth-child(4), .emp-table td:nth-child(6), .emp-table td[colspan] { grid-column: 1 / -1; }
+  .emp-table td[data-label]::before { content: attr(data-label); display: block; margin-bottom: .15rem; font-size: .7rem; font-weight: 600; color: hsl(var(--muted-foreground)); }
+}
